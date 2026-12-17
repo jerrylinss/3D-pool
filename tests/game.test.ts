@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest'
+import { strikePower } from '../src/stroke'
 import { Match } from '../src/game'
 import { ball, rack, X, Z, D, R, type Mode } from '../src/model'
 import { step, strike, trace, events, STEP } from '../src/physics'
 
 function start(mode: Mode = 8, opening = false) {
   const g = new Match()
-  g.reset(mode, false)
+  g.reset(mode, false, false, () => 0.5)
   g.opening = opening
   g.start(0, 0.75, { x: 0, z: 0 }, 0)
   return g
@@ -20,7 +21,7 @@ function finish(g: Match, first: number, pots: number[], rail = true) {
 }
 function run(mode: Mode, power: number, angle: number, fps = 60) {
   const g = new Match()
-  g.reset(mode, false)
+  g.reset(mode, false, false, () => 0.5)
   g.start(angle, power, { x: 0, z: 0 }, 0.0698)
   let steps = 0,
     acc = 0
@@ -52,6 +53,31 @@ describe('桌面与动力学', () => {
       expect(trace(bs[0], { x: 0, z: -1 }, bs, m).id).toBe(1)
     }
   })
+  it.each([8, 9, 'chase'] as const)(
+    '%s 每局小幅随机平移和旋转，母球不动且球阵内部间距不变',
+    (mode) => {
+      const g = new Match()
+      g.reset(mode, false, false, () => 0)
+      const first = g.balls
+      g.reset(mode, false, true, () => 0.99)
+      expect(first[0]).toEqual(g.balls[0])
+      expect(first[1].x).not.toBe(g.balls[1].x)
+      const baseline = rack(mode)
+      for (const balls of [first, g.balls]) {
+        for (let i = 1; i < balls.length; i++) {
+          const a = balls[i],
+            b = baseline[i]
+          expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(0.004)
+          for (let j = 1; j < i; j++) {
+            expect(Math.hypot(a.x - balls[j].x, a.z - balls[j].z)).toBeCloseTo(
+              Math.hypot(b.x - baseline[j].x, b.z - baseline[j].z),
+              10,
+            )
+          }
+        }
+      }
+    },
+  )
   it('高速开球无穿透，帧率对结果无影响', () => {
     for (const mode of [8, 9] as const) {
       const g = run(mode, 0.75, 0, 30)
@@ -60,6 +86,31 @@ describe('桌面与动力学', () => {
       expect(run(mode, 0.75, 0, 144).balls).toEqual(g.balls)
       for (let k = -4; k <= 4; k++) run(mode, 1, k * 0.117)
     }
+  })
+  it('正撞两颗紧贴静球时对称传力，交换两球顺序不改变结果', () => {
+    for (const reverse of [true, false]) {
+      const a = ball(1, 0, 0)
+      const b = ball(2, -R, -Math.sqrt(3) * R),
+        c = ball(3, R, -Math.sqrt(3) * R)
+      a.vz = -5
+      step(reverse ? [a, b, c] : [a, c, b], 8, events())
+      expect(b.vx).toBeLessThan(-1)
+      expect(b.vx).toBeCloseTo(-c.vx, 8)
+      expect(b.vz).toBeCloseTo(c.vz, 8)
+      expect(a.vx).toBeCloseTo(0, 8)
+      expect([a, b, c].reduce((sum, o) => sum + o.vx ** 2 + o.vz ** 2, 0)).toBeLessThan(25)
+    }
+  })
+  it('触屏满杆能打散中式宽袋球阵，首碰 1 号且至少四颗目标球碰库', () => {
+    const g = new Match()
+    g.wide = true
+    g.start(0, strikePower(100, true), { x: 0, z: 0 }, Math.PI / 45)
+    expect(-g.balls[0].vz).toBeGreaterThan(10)
+    for (let k = 0; k < 240; k++) g.advance(() => {})
+    expect(g.shot.first).toBe(1)
+    expect(g.shot.rails.size).toBeGreaterThanOrEqual(4)
+    const scattered = g.balls.slice(1).filter((b) => b.down || Math.hypot(b.x, b.z + X) > 0.25)
+    expect(scattered.length).toBeGreaterThanOrEqual(10)
   })
   it('高速擦边穿过极短的接触区间也能检测首碰', () => {
     const b = ball(0, D - 0.000001, 0.002),

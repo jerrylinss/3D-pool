@@ -1,9 +1,15 @@
+import { impactSamples } from './impacts'
 import { resolveCue } from './cue'
 import { computed, reactive, ref, shallowReactive, onUnmounted, watch } from 'vue'
 import {
   DRAW_LENGTH,
   REST_GAP,
   dragScale,
+  strikePower,
+  readTuning,
+  reachRatio,
+  strokePower,
+  SpeedWindow,
   aimDrag,
   PanFilter,
   MouseStroke,
@@ -13,43 +19,62 @@ import { defineStore } from 'pinia'
 import { Match, defaultChase, type Setup } from './game'
 import { planShot, prepareTurn } from './bot'
 import { controls, createView } from './scene/view'
-import { DEFAULT_PITCH, MIN_PITCH, MAX_PITCH } from './scene/camera'
+import { DEFAULT_PITCH, DEFAULT_ORBIT_PITCH, MIN_PITCH, MAX_PITCH } from './scene/camera'
 import { clamp, type GameMode } from './model'
 import { STEP, type Sound } from './physics'
 
 function sound() {
   let ctx: AudioContext | undefined,
-    last = 0
+    nextClick = 0
   function unlock() {
     ctx ??= new AudioContext()
     if (ctx.state === 'suspended') void ctx.resume()
   }
   const hit = (kind: Parameters<Sound>[0], v: number, x: number, z: number, volume: number) => {
-    if (!ctx || v < 0.18) return
-    const t = ctx.currentTime
-    if (t - last < 0.009 && kind === 'ball') return
-    last = t
-    const length = kind === 'pot' ? 0.23 : kind === 'rail' ? 0.065 : kind === 'roll' ? 0.12 : 0.046
-    const freq =
-      { ball: 1960, rail: 365, pot: 220, cue: 860, roll: 98 }[kind] * (0.92 + 0.14 * Math.random())
+    if (!ctx || (v < 0.18 && kind !== 'pot')) return
+    let t = ctx.currentTime
+    // A break often delivers the entire rack in one frame. Stagger up to
+    // three impacts without letting rail or rolling sounds mute the first one.
+    if (kind === 'ball') {
+      if (nextClick > t + 0.012) return
+      t = Math.max(t, nextClick)
+      nextClick = t + 0.005
+    }
+    const length = { ball: 0.032, rail: 0.065, pot: 0.33, cue: 0.065, roll: 0.12 }[kind]
     const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * length), ctx.sampleRate)
     const samples = buffer.getChannelData(0)
-    let prev = 0
-    for (let i = 0; i < samples.length; i++) {
-      const f = i / ctx.sampleRate
-      const pulse = kind === 'pot' ? f % 0.084 : f
-      const a = 2 * Math.PI * freq * pulse
-      prev = 0.72 * prev + 0.28 * (Math.random() - 0.5)
-      samples[i] =
-        (kind === 'roll'
-          ? prev * 0.068
-          : (Math.sin(a) * 0.35 + Math.sin(a * 2.64) * 0.16 + prev * 2) *
-            Math.exp((-pulse * 6) / length)) * Math.exp(-f / length)
+    if (kind === 'cue' || kind === 'pot') impactSamples(samples, ctx.sampleRate, kind, v)
+    else {
+      const freq = { ball: 2350, rail: 365, roll: 98 }[kind] * (0.92 + 0.14 * Math.random())
+      let prev = 0
+      for (let i = 0; i < samples.length; i++) {
+        const f = i / ctx.sampleRate
+        const a = 2 * Math.PI * freq * f
+        if (kind === 'ball') {
+          // A brief broadband snap, then the rapidly damped shell resonances.
+          const noise = Math.random() - 0.5
+          samples[i] =
+            0.32 * (noise - prev) * Math.exp(-f * 1500) +
+            0.42 * Math.sin(a) * Math.exp(-f * 215) +
+            0.24 * Math.sin(a * 1.83) * Math.exp(-f * 370) +
+            0.16 * Math.sin(a * 2.79) * Math.exp(-f * 630)
+          prev = noise
+          continue
+        }
+        prev = 0.72 * prev + 0.28 * (Math.random() - 0.5)
+        samples[i] =
+          (kind === 'roll'
+            ? prev * 0.068
+            : (Math.sin(a) * 0.35 + Math.sin(a * 2.64) * 0.16 + prev * 2) *
+              Math.exp((-f * 6) / length)) * Math.exp(-f / length)
+      }
     }
     const source = ctx.createBufferSource(),
       gain = ctx.createGain(),
       pan = ctx.createStereoPanner()
-    gain.gain.value = (volume * clamp(v / 6, 0.08, 0.7)) / (1 + Math.abs(z) * 0.27)
+    gain.gain.value =
+      (volume * (kind === 'pot' ? clamp(0.38 + v / 12, 0.38, 0.72) : clamp(v / 6, 0.08, 0.7))) /
+      (1 + Math.abs(z) * 0.27)
     pan.pan.value = clamp(x, -0.8, 0.8)
     source.buffer = buffer
     source.connect(gain).connect(pan).connect(ctx.destination)
@@ -79,10 +104,17 @@ export const usePlay = defineStore('play', () => {
   const strokeMode = ref<StrokeMode>('swing')
   const touch = ref(window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0)
   const precise = ref(false)
+  const tuning = reactive({ mouse: readTuning(false), touch: readTuning(true) })
+  const oldVertical = ref(false)
+  const tuningKey = 'cainiao-pool.controls'
   const storageKey = 'real-pool.stroke-mode'
   try {
     if (localStorage.getItem('real-pool.pockets') === '85') setup.wide = false
     if (localStorage.getItem(storageKey) === 'release') strokeMode.value = 'release'
+    const saved = JSON.parse(localStorage.getItem(tuningKey) || '{}')
+    tuning.mouse = readTuning(false, saved?.mouse)
+    tuning.touch = readTuning(true, saved?.touch)
+    oldVertical.value = saved?.oldVertical === true
   } catch {
     /* The offline file can run without storage access. */
   }
@@ -91,11 +123,25 @@ export const usePlay = defineStore('play', () => {
     (wide) => {
       if (game.opening && !game.moving && !c.delivering) game.wide = wide
       try {
-        localStorage.setItem('real-pool.pockets', wide ? '90' : '85')
+        localStorage.setItem('real-pool.pockets', wide ? '96' : '85')
       } catch {
         /* session only */
       }
     },
+  )
+  watch(
+    [tuning, oldVertical],
+    () => {
+      try {
+        localStorage.setItem(
+          tuningKey,
+          JSON.stringify({ ...tuning, oldVertical: oldVertical.value }),
+        )
+      } catch {
+        /* session only */
+      }
+    },
+    { deep: true },
   )
   watch(strokeMode, (mode) => {
     try {
@@ -117,6 +163,8 @@ export const usePlay = defineStore('play', () => {
     full,
     error,
     strokeMode,
+    tuning,
+    oldVertical,
     touch,
     precise,
   }
@@ -138,6 +186,7 @@ export function useControls() {
   let view: ReturnType<typeof createView> | undefined,
     raf = 0,
     releaseDraw = 0,
+    releaseTouch = false,
     shotDelay = 0
   let x = 0,
     y = 0,
@@ -150,6 +199,8 @@ export function useControls() {
     dirty = true,
     settle = 1
   const pan = new PanFilter()
+  const releaseSpeed = new SpeedWindow()
+  const drawLength = ref(DRAW_LENGTH)
   const fingers = new Map<number, { x: number; y: number }>()
   let pinchDistance = 0,
     pinchZoom = 1,
@@ -239,6 +290,9 @@ export function useControls() {
     if (c.locked) cancel()
     else lockAim()
   }
+  function cycleGuide() {
+    if (ready() && !c.locked) c.guide = (c.guide + 1) % 3
+  }
   function changeView(type: 'aim' | 'top' | 'orbit') {
     if (shotDelay) return
     cancel()
@@ -247,10 +301,10 @@ export function useControls() {
       c.moveZ = c.moveX = 0
     }
     c.view = type
-    c.height = 1
+    c.orbitPitch = DEFAULT_ORBIT_PITCH
     c.zoom = 1
   }
-  function strikeNow(power: number) {
+  function strikeNow(power: number, touch = false) {
     c.back = 0
     c.dragging = false
     c.locked = false
@@ -260,11 +314,11 @@ export function useControls() {
     c.moveZ = 0
     const actual = pose.value
     if (!actual) return
-    game.start(c.angle, power / 100, actual.spin, (actual.lift * Math.PI) / 180)
+    game.start(c.angle, strikePower(power, touch), actual.spin, (actual.lift * Math.PI) / 180)
     hit('cue', power / 11, game.balls[0].x, game.balls[0].z)
   }
   function spin(e: PointerEvent) {
-    if (!ready() || c.locked || pointer !== -1) return
+    if (store.panel !== 'spin' || !e.isPrimary) return
     const el = e.currentTarget as HTMLElement
     if (e.type === 'pointerdown') el.setPointerCapture(e.pointerId)
     if (!el.hasPointerCapture(e.pointerId)) return
@@ -315,6 +369,7 @@ export function useControls() {
     pan.reset()
     scale = dragScale(canvas.value!.clientHeight, e.pointerType === 'touch')
     pullStart = e.timeStamp
+    releaseSpeed.reset(0, pullStart)
     lastDistance = 0
     startX = x = e.clientX
     startY = y = e.clientY
@@ -343,11 +398,12 @@ export function useControls() {
       drag = 'pitch'
       dy = y - startY
     }
+    const verticalSign = store.oldVertical ? -1 : 1
     if (drag === 'pitch') {
-      c.pitch = clamp(c.pitch - dy * 0.105 * store.sense, MIN_PITCH, MAX_PITCH)
+      c.pitch = clamp(c.pitch + verticalSign * dy * 0.105 * store.sense, MIN_PITCH, MAX_PITCH)
     } else if (drag === 'orbit') {
       c.orbit += dx * 0.006
-      c.height = clamp(c.height + pan.filter(dx, dy) * 0.003, 0.48, 1.4)
+      c.orbitPitch = clamp(c.orbitPitch - verticalSign * pan.filter(dx, dy) * 0.105, MIN_PITCH, 55)
     } else if (drag === 'spin') {
       const sx = c.spin.x + dx * 0.015,
         sz = c.spin.z - dy * 0.015,
@@ -368,30 +424,28 @@ export function useControls() {
         const distance = (horizontal * pullAxis.x + vertical * pullAxis.y) * scale
         if (!c.dragging && distance < 3) return
         c.dragging = true
+        const touch = e.pointerType === 'touch'
+        const tuning = touch ? store.tuning.touch : store.tuning.mouse
+        drawLength.value = tuning.draw / 100
         if (store.strokeMode === 'swing') {
-          const sample = stroke.update(distance, e.timeStamp, e.pointerType === 'touch')
+          const sample = stroke.update(distance, e.timeStamp, touch, tuning)
           c.swing = sample.contact ? 'hit' : stroke.armed ? 'armed' : 'draw'
           c.back = sample.back
           c.power = sample.power
           if (sample.contact) {
             stopPointer()
-            strikeNow(sample.power)
+            strikeNow(sample.power, e.pointerType === 'touch')
           }
         } else {
           if (distance !== lastDistance) {
-            if (distance < lastDistance) pullStart = e.timeStamp
-            const speed = distance / Math.max(8, e.timeStamp - pullStart)
-            const reach = clamp((distance - 8) / 166, 0, 1)
-            c.power = clamp(
-              Math.round(
-                100 *
-                  reach ** (e.pointerType === 'touch' ? 1.15 : 1) *
-                  (0.65 + 0.35 * clamp(speed / 1.1, 0, 1)),
-              ),
-              0,
-              100,
-            )
-            c.back = DRAW_LENGTH * reach
+            if (distance < lastDistance) {
+              pullStart = e.timeStamp
+              releaseSpeed.reset(distance, pullStart)
+            }
+            const speed = releaseSpeed.measure(distance, e.timeStamp, tuning.window)
+            const draw = Math.max(0, distance - 8)
+            c.power = strokePower(draw, speed, e.timeStamp - pullStart, touch, tuning, 'release')
+            c.back = drawLength.value * reachRatio(draw, tuning)
             lastDistance = distance
           }
         }
@@ -406,7 +460,7 @@ export function useControls() {
             c.angle,
             c.pitch,
             dx,
-            pan.filter(dx, dy),
+            verticalSign * pan.filter(dx, dy),
             store.sense * (e.pointerType === 'touch' ? 1.45 : 1),
             e.shiftKey || store.precise,
           ),
@@ -428,6 +482,7 @@ export function useControls() {
         c.locked = false
         c.dragging = false
         releaseDraw = c.back
+        releaseTouch = e.pointerType === 'touch'
         shotDelay = 0.19
       } else clearDraw()
     }
@@ -465,6 +520,11 @@ export function useControls() {
       if (!wasLocked) store.panel = store.panel ? '' : 'settings'
       return
     }
+    if (store.panel === 'spin' && (e.code === 'KeyQ' || e.code === 'KeyE')) {
+      e.preventDefault()
+      c.lift = clamp(Math.round(c.lift) + (e.code === 'KeyE' ? 1 : -1), 3, 18)
+      return
+    }
     if (store.panel) return
     if (e.code === 'Space') {
       e.preventDefault()
@@ -473,6 +533,8 @@ export function useControls() {
     }
     if (e.repeat || !ready() || pointer !== -1 || c.locked) return
     keys.add(e.code)
+    if (e.code === 'KeyF') changeView('aim')
+    if (e.code === 'KeyG') cycleGuide()
     if (e.code === 'KeyV') changeView(c.view === 'top' ? 'aim' : 'top')
     if (e.code === 'KeyR') recenter()
     if (e.code === 'KeyC') changeView(c.view === 'orbit' ? 'aim' : 'orbit')
@@ -527,7 +589,7 @@ export function useControls() {
       if (shotDelay) {
         shotDelay = Math.max(0, shotDelay - dt)
         c.back = ((releaseDraw + REST_GAP) * shotDelay) / 0.19 - REST_GAP
-        if (!shotDelay) strikeNow(c.power)
+        if (!shotDelay) strikeNow(c.power, releaseTouch)
       }
       if (game.moving) {
         acc += dt
@@ -652,6 +714,8 @@ export function useControls() {
     begin,
     reset,
     toggleStroke,
+    drawLength,
+    cycleGuide,
     spin,
     changeView,
     recenter,

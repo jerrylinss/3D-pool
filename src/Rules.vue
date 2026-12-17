@@ -11,18 +11,20 @@ defineProps<{ mode: GameMode; chase: Chase; practice: boolean }>()
     </p>
     <template v-if="mode === 'chase'">
       <p>
-        中式桌摆 {{ chase.count }} 颗目标球（1 至 {{ chase.count - 1 }} 号及 9
-        号）。双方轮流开局，累计积分。开球先碰 1 号，进球或至少
+        中式桌摆 {{ chase.count }} 颗目标球（1 至 {{ chase.count - 1 }} 号及 9 号）。1 号在最前，9
+        号居中，所有目标球紧贴。双方轮流开局，累计积分。开球先碰 1 号，进球或至少
         {{ breakRails(chase.count) }} 颗目标球碰库。
       </p>
       <p>每杆先碰台上最小号，合法进球可继续。可借球进 9 号赢下本局。不设推杆和三球过线限制。</p>
       <dl>
         <dt>大金 · {{ chase.big }} 分</dt>
         <dd>开球有进球并连续清台，最后以 9 号为首碰目标打进。</dd>
+        <dt>黄金9 · {{ chase.golden }} 分</dt>
+        <dd>合法开球直接打进 9 号，单独计分。犯规进九须复位。</dd>
         <dt>小金 · {{ chase.small }} 分</dt>
         <dd>
-          开球进 9 号，或开球有进球后连续进攻中提前传进 9 号。换手时 1 和 9
-          号都在，接手后连续清台、最后打进 9 号也算小金。
+          开球有进球后连续进攻中提前传进 9 号。换手时 1 和 9 号都在，接手后连续清台、最后打进 9
+          号也算小金。
         </dd>
         <dt>普胜 · {{ chase.normal }} 分</dt>
         <dd>其余合法进 9 号的情况，包括接手后提前传进 9 号。</dd>
@@ -56,11 +58,11 @@ defineProps<{ mode: GameMode; chase: Chase; practice: boolean }>()
 <style scoped>
 .guide-text {
   font-size: 14px;
-  color: #d4dcd4;
+  color: var(--rule-text, #d4dcd4);
   line-height: 1.7;
 }
 h2 {
-  color: #fff9ed;
+  color: var(--rule-heading, #fff9ed);
 }
 dt {
   color: var(--gold);

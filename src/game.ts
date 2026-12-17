@@ -1,10 +1,28 @@
-import { X, Z, D, R, rack, ball, type GameMode, type Table, type Point } from './model'
+import {
+  X,
+  Z,
+  D,
+  R,
+  rack,
+  ball,
+  type ChaseCount,
+  type GameMode,
+  type Table,
+  type Point,
+} from './model'
 import { events, strike, step, type Sound } from './physics'
 
 export const group = (id: number) => (id === 8 ? 0 : id > 8 ? 2 : 1)
 export const player = (p: number) => '玩家' + (p ? '二' : '一')
 export type Difficulty = 'easy' | 'normal' | 'hard'
-export const defaultChase = { count: 9, big: 10, small: 7, normal: 4, foul: 1 }
+export const defaultChase = {
+  count: 9 as ChaseCount,
+  big: 10,
+  golden: 7,
+  small: 7,
+  normal: 4,
+  foul: 1,
+}
 export type Chase = typeof defaultChase
 export type Setup = {
   mode: GameMode
@@ -50,7 +68,7 @@ export class Match {
   balls = rack(8)
   shot = events()
   targets: number[] = []
-  reset(mode: GameMode, practice: boolean, next = false) {
+  reset(mode: GameMode, practice: boolean, next = false, random = Math.random) {
     const score = next ? this.score : [0, 0],
       turn = next ? 1 - this.breaker : 0
     Object.assign(this, new Match(), {
@@ -62,7 +80,7 @@ export class Match {
       wide: this.wide,
       chase: { ...this.chase },
       bot: practice ? null : this.bot,
-      balls: rack(mode, this.chase.count),
+      balls: rack(mode, this.chase.count, random),
     })
   }
   legal(p = this.turn) {
@@ -134,11 +152,12 @@ export class Match {
       this.hand = 'any'
       this.message = foul + ' · 对手 +' + penalty + ' 分'
     } else if (made.includes(9)) {
+      if (open) return this.win(p, '黄金9 · +' + rules.golden + ' 分', rules.golden)
       const finishedInOrder = this.targets[0] === 9
       const big = this.run === 'break' && finishedInOrder
       const small = this.run === 'break' || (this.run === 'one' && finishedInOrder)
       const points = big ? rules.big : small ? rules.small : rules.normal
-      const kind = big ? '大金' : small ? (open ? '小金 · 开球进九' : '小金') : '普胜'
+      const kind = big ? '大金' : small ? '小金' : '普胜'
       return this.win(p, kind + ' · +' + points + ' 分', points)
     } else if (made.length) return
     this.turn = other

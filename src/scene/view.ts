@@ -7,12 +7,12 @@ import { mesh, table, cue } from './table'
 import { room } from './room'
 import { shadow, sphereSkin, studio } from './materials'
 
-import { CameraRig, DEFAULT_PITCH, aimLens, aimPose } from './camera'
+import { CameraRig, DEFAULT_PITCH, DEFAULT_ORBIT_PITCH, aimLens, aimPose } from './camera'
 export function controls() {
   return {
     angle: 0,
     zoom: 1,
-    height: 1,
+    orbitPitch: DEFAULT_ORBIT_PITCH,
     pitch: DEFAULT_PITCH,
     view: 'aim' as 'aim' | 'orbit' | 'top',
     orbit: 0,
@@ -203,7 +203,7 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
     const a = c.angle
     const top = c.view === 'top' || !!game.hand
     const orbit = c.view === 'orbit' || game.moving
-    const narrow = Math.max(1, 1.28 / camera.aspect)
+    const narrow = Math.max(1, (orbit ? 1.28 : 0.94) / camera.aspect)
     const targetFov = top || orbit ? 48 : aimLens.fov
     if (top) {
       const wide = camera.aspect > 1.15
@@ -215,13 +215,17 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
     } else if (orbit) {
       const angle = c.orbit
       const d = clamp((2.74 + c.moveZ) * c.zoom * Math.sqrt(narrow), 1.09, 3.52)
-      eye.set(-Math.sin(angle) * d, clamp(1.35 * c.height, 0.38, 2.12), Math.cos(angle) * d)
+      eye.set(-Math.sin(angle) * d, 0, Math.cos(angle) * d)
       look.set(c.moveX * Math.cos(angle), 0, c.moveX * Math.sin(angle))
     } else {
       aimPose(b, a, c.pitch, c.zoom, narrow, eye, look)
     }
     eye.x = clamp(eye.x, -3.45, 3.45)
     eye.z = clamp(eye.z, -3.19, 3.19)
+    if (orbit && !top) {
+      const distance = eye.distanceTo(look)
+      eye.y = Math.min(2.12, distance * Math.tan(T.MathUtils.degToRad(c.orbitPitch)))
+    }
     if (top) up.set(camera.aspect > 1.15 ? -1 : 0, 0, camera.aspect > 1.15 ? 0 : -1)
     else up.set(0, 1, 0)
     rig.update(

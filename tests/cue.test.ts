@@ -8,7 +8,7 @@ import {
   cueBands,
 } from '../src/cue'
 import { X, Z, R, spec, geometry, clamp, ball, type Mode } from '../src/model'
-import { REST_GAP, DRAW_LENGTH } from '../src/stroke'
+import { REST_GAP, MAX_DRAW_LENGTH } from '../src/stroke'
 import { strike } from '../src/physics'
 
 describe('球杆与库边的体积碰撞', () => {
@@ -89,7 +89,7 @@ describe('球杆与库边的体积碰撞', () => {
               expect(
                 Math.hypot(contact.x - white.x, contact.y - R, contact.z - white.z),
               ).toBeCloseTo(R, 8)
-              for (const draw of [-REST_GAP, 0, 0.1, DRAW_LENGTH]) {
+              for (const draw of [-REST_GAP, 0, 0.1, MAX_DRAW_LENGTH]) {
                 const tip = cuePosition(p, draw)
                 for (const [a, b, r1, r2] of profile) {
                   for (let i = 0; i <= 50; i++) {
@@ -152,7 +152,7 @@ describe('球杆与库边的体积碰撞', () => {
           const pose = resolveCue(8, white, angle, requested, 4, balls)
           expect(pose.blocker).toBeTruthy()
           expect(Math.hypot(pose.spin.x, pose.spin.z)).toBeLessThanOrEqual(1.000001)
-          for (const draw of [-REST_GAP, 0, 0.04, 0.08, DRAW_LENGTH]) {
+          for (const draw of [-REST_GAP, 0, 0.04, 0.08, MAX_DRAW_LENGTH]) {
             const tip = cuePosition(pose, draw)
             for (const [a, b, r1, r2] of cueSections) {
               for (let i = 0; i <= 128; i++) {

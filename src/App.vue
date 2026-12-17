@@ -8,7 +8,6 @@ import {
   Minimize,
   RotateCcw,
   ChevronDown,
-  UserRound,
   Bot,
   Home,
   ScanEye,
@@ -25,9 +24,10 @@ import {
   LocateFixed,
 } from 'lucide-vue-next'
 import { player as playerName } from './game'
+import SpinDial from './SpinDial.vue'
 import Lobby from './Lobby.vue'
 import Rules from './Rules.vue'
-import { DRAW_LENGTH } from './stroke'
+import StrokeSettings from './StrokeSettings.vue'
 import { useControls } from './play'
 import { color } from './model'
 
@@ -41,6 +41,8 @@ const {
   begin,
   reset,
   toggleStroke,
+  drawLength,
+  cycleGuide,
   spin,
   changeView,
   recenter,
@@ -63,7 +65,7 @@ const spinName = computed(
     '中杆',
 )
 const locked = computed(() => c.locked || c.delivering)
-const pull = computed(() => Math.round((Math.max(0, c.back) / DRAW_LENGTH) * 100))
+const pull = computed(() => Math.round((Math.max(0, c.back) / drawLength.value) * 100))
 const meter = computed(() => (s.strokeMode === 'swing' && !c.delivering ? pull.value : c.power))
 const disabled = computed(
   () => !!(g.computerTurn || g.moving || g.winner >= 0 || g.choice || g.hand),
@@ -94,9 +96,10 @@ const touchKeys = [
   ['轻点「运杆」', '锁定方向'],
   ['后拉再推回起点', '按距离和速度击球'],
   ['轻点「取消」', '返回瞄准'],
-  ['拖动左下母球', '调整打点'],
+  ['点左下母球再点选或拖动', '调整打点'],
   ['轻点「回正」', '重置视角和打点'],
-  ['设置中调节', '球杆仰角'],
+  ['点左下母球后拖动滑块', '球杆仰角'],
+  ['点「辅助」', '切换瞄准线'],
 ]
 const keys = [
   ['左键上下左右拖动', '旋转瞄准镜头'],
@@ -108,6 +111,8 @@ const keys = [
   ['右键单击 / C', '切换自由观察'],
   ['W A S D', '观察时移动，瞄准时调整视角'],
   ['滚轮', '缩放'],
+  ['F', '返回瞄准'],
+  ['G', '切换辅助线'],
   ['V', '切换俯视'],
   ['Ctrl + 拖动', '调整击球点'],
   ['Q / E', '调整球杆仰角'],
@@ -152,7 +157,7 @@ const keys = [
             <circle cx="34" cy="31" r="4" />
           </g>
         </svg>
-        <strong>REAL <em>POOL</em></strong>
+        <strong>菜鸟<em>桌球</em></strong>
         <i></i>
         <button class="mode" title="主菜单" @click="lobby">
           {{ label }} <ChevronDown :size="15" />
@@ -162,9 +167,6 @@ const keys = [
       <section v-if="!g.practice" class="score glass">
         <template v-for="p in [0, 1]" :key="p">
           <div class="person" :class="{ active: g.turn === p, reverse: p }">
-            <span class="avatar"
-              ><Bot v-if="p && g.bot" :size="19" /><UserRound v-else :size="19" stroke-width="2.2"
-            /></span>
             <span
               >{{ player(p)
               }}<small v-if="g.groups[p]">{{ g.groups[p] === 1 ? '全色' : '花色' }}</small></span
@@ -229,14 +231,29 @@ const keys = [
       <div class="notice">出杆力度 {{ c.power }}%</div>
     </div>
     <section class="views glass" v-if="!disabled" :inert="locked">
-      <button title="瞄准视角" :class="{ on: c.view === 'aim' }" @click="changeView('aim')">
-        <Focus />瞄准
+      <button
+        title="瞄准视角"
+        aria-keyshortcuts="F"
+        :class="{ on: c.view === 'aim' }"
+        @click="changeView('aim')"
+      >
+        <Focus /><span>瞄准 <kbd v-if="!s.touch">F</kbd></span>
       </button>
-      <button title="自由观察" :class="{ on: c.view === 'orbit' }" @click="changeView('orbit')">
-        <ScanEye />观察
+      <button
+        title="自由观察"
+        aria-keyshortcuts="C"
+        :class="{ on: c.view === 'orbit' }"
+        @click="changeView('orbit')"
+      >
+        <ScanEye /><span>观察 <kbd v-if="!s.touch">C</kbd></span>
       </button>
-      <button title="俯视球桌" :class="{ on: c.view === 'top' }" @click="changeView('top')">
-        <View />俯视
+      <button
+        title="俯视球桌"
+        aria-keyshortcuts="V"
+        :class="{ on: c.view === 'top' }"
+        @click="changeView('top')"
+      >
+        <View /><span>俯视 <kbd v-if="!s.touch">V</kbd></span>
       </button>
     </section>
 
@@ -261,25 +278,25 @@ const keys = [
               : '滑动瞄准 · 双指缩放'
       }}
     </p>
+    <button
+      class="guide-switch glass"
+      aria-keyshortcuts="G"
+      v-if="!disabled && !locked && c.view !== 'orbit'"
+      @click="cycleGuide"
+    >
+      <Target :size="16" />辅助 · {{ ['关闭', '短线', '长线'][c.guide] }}
+      <kbd v-if="!s.touch">G</kbd>
+    </button>
     <footer v-if="!disabled">
       <div class="english" :inert="locked">
-        <button
-          class="dial"
+        <SpinDial
           aria-label="调整击球点"
-          @pointerdown="spin"
-          @pointermove="spin"
-          @dblclick="c.spin = { x: 0, z: 0 }"
-        >
-          <span class="cueball"></span>
-          <i
-            v-if="raisedPoint"
-            class="requested"
-            :style="{ left: 50 + c.spin.x * 36 + '%', top: 50 - c.spin.z * 36 + '%' }"
-          ></i>
-          <i
-            :style="{ left: 50 + contactSpin.x * 36 + '%', top: 50 - contactSpin.z * 36 + '%' }"
-          ></i>
-        </button>
+          aria-haspopup="dialog"
+          :requested="c.spin"
+          :actual="contactSpin"
+          :adjusted="raisedPoint"
+          @click="menu('spin')"
+        />
         <div>
           <small>{{ raisedPoint ? '实际击球点' : '击球点' }}</small>
           <strong>{{ spinName }}</strong>
@@ -343,16 +360,54 @@ const keys = [
           {{ c.delivering ? '出杆' : c.locked ? '取消' : '运杆' }}
         </button>
       </section>
-      <button v-else class="gold" @click="changeView('aim')"><Focus />返回瞄准</button>
+      <button v-else class="gold" @click="changeView('aim')">
+        <Focus />返回瞄准 <kbd v-if="!s.touch">F</kbd>
+      </button>
     </footer>
     <div
       class="overlay"
       v-if="s.error || s.panel || g.winner >= 0 || (g.choice && !g.computerTurn)"
       @click.self="s.panel = ''"
     >
-      <div class="dialog glass">
+      <section
+        v-if="s.panel === 'spin'"
+        class="spin-panel glass"
+        role="dialog"
+        aria-modal="true"
+        aria-label="选择击球点"
+      >
+        <h2>击球点 · {{ spinName }}</h2>
+        <SpinDial
+          aria-label="点选或拖动击球点"
+          :requested="c.spin"
+          :actual="contactSpin"
+          :adjusted="raisedPoint"
+          @pointerdown="spin"
+          @pointermove="spin"
+          @dblclick="c.spin = { x: 0, z: 0 }"
+        />
+        <p>{{ raisedPoint ? '空心圈为原选位置，红点为避让后的打点' : '在母球上点选或拖动红点' }}</p>
+        <label class="lift">
+          仰角 {{ Math.round(c.lift) }}°
+          <input
+            aria-label="球杆仰角"
+            type="range"
+            min="3"
+            max="18"
+            step="1"
+            v-model.number="c.lift"
+          />
+          <kbd v-if="!s.touch">Q / E</kbd>
+        </label>
+        <div>
+          <button @click="c.spin = { x: 0, z: 0 }"><RotateCcw :size="16" />回中</button>
+          <button class="gold" @click="s.panel = ''">完成</button>
+        </div>
+      </section>
+      <div v-else class="dialog glass">
         <button class="close" v-if="s.panel" @click="s.panel = ''"><X /></button>
         <template v-if="s.error">{{ s.error }}<button @click="lobby">主菜单</button></template>
+        <StrokeSettings v-else-if="s.panel === 'tuning'" />
         <template v-else-if="s.panel === 'settings'">
           <h2>游戏设置</h2>
           <label
@@ -369,22 +424,22 @@ const keys = [
             {{
               s.strokeMode === 'swing'
                 ? (s.touch ? '轻点「运杆」后，单指' : '按住空格后，按住左键') +
-                  '向下拉杆，再推回起点击球。后拉越远、前推越快，力度越大。'
+                  '向下拉杆，再推回起点击球。后拉距离、前推速度和用时共同决定力度。'
                 : (s.touch ? '轻点「运杆」后，单指' : '按住空格后，左键') +
-                  '下拉，松手击球。后拉距离和速度决定力度。'
+                  '下拉，松手击球。后拉距离、速度和用时共同决定力度。'
             }}
           </p>
+          <button @click="menu('tuning')"><MoveVertical />运杆调校</button>
           <label
-            >瞄准辅助<select v-model.number="c.guide">
-              <option value="0">专业 · 无辅助</option>
-              <option value="1">标准 · 短线</option>
-              <option value="2">新手 · 长线</option>
+            >上下滑动方向<select v-model="s.oldVertical" aria-label="上下滑动方向">
+              <option :value="false">默认 · 上滑压低瞄准</option>
+              <option :value="true">旧版 · 上滑抬高瞄准</option>
             </select></label
           >
           <label v-if="g.mode !== 9"
             >中式袋口<select v-model="s.setup.wide" aria-label="中式袋口">
               <option :value="false">标准 · 85 mm</option>
-              <option :value="true">宽袋 · 90 mm</option>
+              <option :value="true">宽袋 · 96 mm</option>
             </select></label
           >
           <p v-if="g.mode !== 9 && s.setup.wide !== g.wide" class="stroke-help">
@@ -399,14 +454,6 @@ const keys = [
           >
           <label
             >瞄准灵敏度<input type="range" min=".2" step=".1" max="2" v-model.number="s.sense"
-          /></label>
-          <label v-if="s.touch"
-            >球杆仰角 {{ Math.round(c.lift) }}°<input
-              type="range"
-              min="3"
-              max="18"
-              step="1"
-              v-model.number="c.lift"
           /></label>
           <label>碰撞音效<input type="checkbox" v-model="s.audio" /></label>
           <label

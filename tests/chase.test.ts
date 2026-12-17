@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { Match, breakRails } from '../src/game'
-import { D, R, X, Z, rack } from '../src/model'
+import { D, R, X, Z, rack, chaseCounts, type ChaseCount } from '../src/model'
 
-function chase(count = 4) {
+function chase(count: ChaseCount = 4) {
   const game = new Match()
   game.chase.count = count
   game.wide = true
-  game.reset('chase', false)
+  game.reset('chase', false, false, () => 0.5)
   return game
 }
 
@@ -21,7 +21,7 @@ function visit(game: Match, first: number, ...pots: number[]) {
 }
 
 describe('中式追分', () => {
-  it.each([4, 5, 6, 7, 8, 9])('%i 球摆位紧贴无重叠，开球首碰 1 号', (count) => {
+  it.each(chaseCounts)('%i 球摆位紧贴无重叠，开球首碰 1 号', (count) => {
     const g = chase(count)
     expect(g.table).toBe('wide')
     expect(g.legal()).toEqual([1])
@@ -30,6 +30,22 @@ describe('中式追分', () => {
       ...Array.from({ length: count - 1 }, (_, i) => i + 1),
       9,
     ])
+    const nine = targets.find((b) => b.id === 9)!
+    expect(nine.x).toBe(0)
+    expect(nine.z).toBeCloseTo(-X, 10)
+    if (count === 9) expect(targets).toEqual(rack(9).slice(1))
+    else {
+      expect(targets.filter((b) => b.z > nine.z).map((b) => b.id)).toEqual([1, 2, 3])
+      expect(targets.filter((b) => b.z === nine.z).map((b) => b.id)).toEqual(
+        count < 6 ? [9] : [4, 9, 5],
+      )
+      const tail = targets.filter((b) => b.z < nine.z)
+      if (count === 5 || count === 7) {
+        expect(tail).toHaveLength(1)
+        expect(tail[0]).toMatchObject({ id: count - 1, x: 0 })
+        expect(nine.z - tail[0].z).toBeCloseTo(D, 10)
+      } else expect(tail).toHaveLength(0)
+    }
     for (const b of targets) {
       expect(Math.abs(b.x)).toBeLessThan(X - R)
       expect(Math.abs(b.z)).toBeLessThan(Z - R)
@@ -60,14 +76,26 @@ describe('中式追分', () => {
     expect(g.balls).toHaveLength(5)
     expect(g.fouls).toEqual([0, 0])
   })
-  it('合法开球进九或开球连续进攻中传九算小金', () => {
-    for (const firstPot of [1, 9]) {
-      const g = chase()
-      visit(g, 1, firstPot)
-      if (firstPot === 1) visit(g, 2, 9)
-      expect(g.score).toEqual([7, 0])
-      expect(g.message).toContain('小金')
-    }
+  it('黄金9 单独计分，仅限合法开球，下一局保留分值', () => {
+    const g = chase()
+    g.chase.golden = 18
+    visit(g, 1, 9, 2)
+    expect(g.score).toEqual([18, 0])
+    expect(g.message).toContain('黄金9')
+    g.reset('chase', false, true)
+    expect(g.chase.golden).toBe(18)
+    visit(g, 1, 9, 0)
+    expect(g.score).toEqual([19, 0])
+    expect(g.balls.find((b) => b.id === 9)?.down).toBe(0)
+    expect(g.winner).toBe(-1)
+  })
+  it('开球连续进攻中传九仍算小金', () => {
+    const g = chase()
+    g.chase.golden = 18
+    visit(g, 1, 1)
+    visit(g, 2, 9)
+    expect(g.score).toEqual([7, 0])
+    expect(g.message).toContain('小金')
   })
   it('接手有 1 和 9，清台算小金，提前进九只算普胜', () => {
     const g = chase()

@@ -33,7 +33,15 @@ try {
     await p.screenshot({ path: '.qa/mobile-' + name + '.jpg', quality: 92, scale: 'css' })
   }
   const layout = async () => {
-    for (const selector of ['.mode', '[title="游戏设置"]', '.score', '.dial', '.views', '.shot']) {
+    for (const selector of [
+      '.mode',
+      '[title="游戏设置"]',
+      '.score',
+      '.dial',
+      '.views',
+      '.shot',
+      '.guide-switch',
+    ]) {
       const b = await p.locator(selector).boundingBox()
       const { width, height } = p.viewportSize()
       assert.ok(
@@ -42,7 +50,33 @@ try {
       )
     }
   }
-  await p.goto(process.argv[2] || pathToFileURL('Real-Pool.html').href)
+  async function checkShotControls() {
+    const guide = await p.locator('.guide-switch').boundingBox()
+    const tools = await p.locator('.touch-tools').boundingBox()
+    assert.ok(tools.y + tools.height < guide.y)
+    for (const mode of ['短线', '长线', '关闭']) {
+      await tap('.guide-switch')
+      assert.ok((await p.locator('.guide-switch').innerText()).includes(mode))
+    }
+    assert.equal(await p.locator('.lift').count(), 0)
+    await tap('.english .dial')
+    const slider = p.getByLabel('球杆仰角')
+    assert.equal(await slider.inputValue(), '4')
+    const range = await slider.boundingBox()
+    await slider.tap({ position: { x: range.width * 0.85, y: 20 } })
+    assert.ok(Number(await slider.inputValue()) > 10)
+    const dial = p.locator('.spin-panel .dial')
+    const box = await dial.boundingBox()
+    assert.ok(box.width > 200 && box.height === box.width)
+    await dial.tap({ position: { x: box.width * 0.74, y: box.height * 0.29 } })
+    assert.match(await p.locator('.spin-panel h2').innerText(), /右塞高杆/)
+    await shot('spin-' + p.viewportSize().width)
+    await tap('.spin-panel .gold')
+    assert.match(await p.locator('.english strong').innerText(), /右塞高杆/)
+    await tap('.touch-tools button:nth-child(2)')
+    assert.equal(await slider.count(), 0)
+  }
+  await p.goto(process.argv[2] || pathToFileURL('菜鸟桌球.html').href)
   await p.waitForSelector('.lobby')
   await shot('lobby')
   await tap('[data-mode="chase"]')
@@ -58,6 +92,7 @@ try {
   await p.waitForSelector('main.touch footer')
   await shot('portrait')
   await layout()
+  await checkShotControls()
   await tap('.touch-tools button')
   assert.equal(await p.locator('.touch-tools button').first().getAttribute('aria-pressed'), 'true')
   await fingers('touchStart', [180, 460])
@@ -115,8 +150,16 @@ try {
   await shot('lobby-landscape')
   await tap('.launch')
   await shot('landscape')
+  await p.setViewportSize({ width: 568, height: 320 })
+  await checkShotControls()
+  await p.setViewportSize({ width: 844, height: 390 })
   await layout()
+  await checkShotControls()
   await tap('[title="游戏设置"]')
+  assert.equal(await p.locator('.dialog').getByLabel('球杆仰角').count(), 0)
+  await p.getByRole('button', { name: '运杆调校' }).tap()
+  assert.equal(await p.getByLabel('距离影响').inputValue(), '50')
+  await p.getByRole('button', { name: '返回设置' }).tap()
   await p.getByLabel('触控出杆方式').selectOption('release')
   await tap('.dialog .close')
   await tap('[title="俯视球桌"]')

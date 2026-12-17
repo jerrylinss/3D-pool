@@ -4,11 +4,11 @@ import { aimLens, aimPose, CameraRig, MIN_PITCH, MAX_PITCH } from '../src/scene/
 import { R, D, X, Z } from '../src/model'
 
 describe('瞄准和击球镜头', () => {
-  it('保留九尺桌和球径，默认瞄准时母球视直径再增大约两成', () => {
+  it('保留九尺桌和球径，默认瞄准时母球视直径再增大约三成', () => {
     expect([X * 2000, Z * 2000, D * 1000]).toEqual([1270, 2540, 57.15])
     const lens = aimLens
     const size = (r: number, fov: number) => D / (2 * r * Math.tan((fov * Math.PI) / 360))
-    expect(size(lens.distance, lens.fov) / size(1.49, 31)).toBeCloseTo(1.2, 1)
+    expect(size(lens.distance, lens.fov) / size(1.38, 28)).toBeCloseTo(1.33, 1)
   })
   it('俯仰和整圈水平旋转不改变相机到母球的距离、投影坐标或球径', () => {
     const camera = new PerspectiveCamera(aimLens.fov, 16 / 9)

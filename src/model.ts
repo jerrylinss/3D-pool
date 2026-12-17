@@ -9,7 +9,7 @@ export const X = 0.635,
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
 export const spec = {
   8: { corner: 0.085, side: 0.085, height: 0.042, rail: 0.145, end: 0.145 },
-  wide: { corner: 0.09, side: 0.09, height: 0.042, rail: 0.145, end: 0.145 },
+  wide: { corner: 0.096, side: 0.096, height: 0.042, rail: 0.145, end: 0.145 },
   9: { corner: 0.115, side: 0.127, height: 0.0375, rail: 0.195, end: 0.17 },
 }
 export type Pocket = Point & { r: number; capture: number }
@@ -19,7 +19,7 @@ export const backing = 0.048
 function roundedJaws(t: (typeof spec)[8]) {
   const r = t.corner / 2,
     s = t.side / 2
-  const sideRadius = 0.025,
+  const sideRadius = 0.038,
     cornerRadius = 0.035
   const side: Point[] = [{ x: backing, z: s }]
   const corner: Point[] = []
@@ -87,36 +87,47 @@ export const ball = (id: number, x: number, z: number) => ({
   down: 0,
 })
 export type Ball = ReturnType<typeof ball>
-// Half-ball offsets keep the abbreviated racks in contact, including the
-// asymmetric last row of the five- and seven-ball layouts.
-const chaseRows: Record<number, number[][]> = {
-  4: [[1], [3, 9], [2]],
-  5: [[1], [3, 4], [2, 9]],
-  6: [[1], [3, 4], [5, 9, 2]],
-  7: [[1], [3, 4], [5, 9, 6], [2]],
-  8: [[1], [3, 4], [5, 9, 6], [7, 2]],
-  9: [[1], [3, 4], [5, 9, 6], [7, 8], [2]],
+export const chaseCounts = [4, 5, 6, 7, 9] as const
+export type ChaseCount = (typeof chaseCounts)[number]
+const diamond = [[1], [2, 7], [6, 9, 3], [5, 4], [8]]
+const chaseRows: Record<ChaseCount, number[][]> = {
+  4: [[1], [2, 3], [9]],
+  5: [[1], [2, 3], [9], [4]],
+  6: [[1], [2, 3], [4, 9, 5]],
+  7: [[1], [2, 3], [4, 9, 5], [6]],
+  9: diamond,
 }
-export function rack(mode: GameMode, count = 9) {
+export function rack(mode: GameMode, count: ChaseCount = 9, random?: () => number) {
   const balls = [ball(0, 0, X + 0.002)]
   const rows =
     mode === 'chase'
       ? chaseRows[count]
-      : mode === 8
-        ? [[1], [10, 3], [6, 8, 13], [11, 5, 14, 2], [7, 12, 4, 15, 9]]
-        : [[1], [2, 7], [6, 9, 3], [5, 4], [8]]
-  rows.forEach((row, i) =>
-    row.forEach((id, k) =>
-      balls.push(
-        ball(
-          id,
-          (k - (row.length - 1) / 2 + (mode === 'chase' && (row.length + i) % 2 === 0 ? -0.5 : 0)) *
-            D,
-          -X - (i - (mode === 9 || (mode === 'chase' && count >= 5) ? 2 : 0)) * D * Math.sqrt(0.75),
-        ),
-      ),
-    ),
-  )
+      : mode === 9
+        ? diamond
+        : [[1], [10, 3], [6, 8, 13], [11, 5, 14, 2], [7, 12, 4, 15, 9]]
+  const pitch = D * Math.sqrt(0.75)
+  // Put the 9 on the foot spot in every rotation rack.
+  let z = -X + (mode === 8 ? 0 : 2 * pitch)
+  rows.forEach((row, i) => {
+    // Centred tails touch the 9 directly. Staggered rows nest between two balls.
+    if (i) z -= (rows[i - 1].length + row.length) % 2 ? pitch : D
+    row.forEach((id, k) => balls.push(ball(id, (k - (row.length - 1) / 2) * D, z)))
+  })
+  // Move the triangle as a rigid body. Independent offsets would introduce
+  // gaps and overlaps, changing the opening transfer of momentum.
+  if (random) {
+    const dx = (random() - 0.5) * 0.003
+    const dz = (random() - 0.5) * 0.002
+    const angle = ((random() - 0.5) * Math.PI) / 180
+    const cos = Math.cos(angle),
+      sin = Math.sin(angle)
+    for (const b of balls.slice(1)) {
+      const x = b.x,
+        z = b.z + X
+      b.x = dx + x * cos - z * sin
+      b.z = dz - X + x * sin + z * cos
+    }
+  }
   return balls
 }
 export const colors = [

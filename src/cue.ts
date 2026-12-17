@@ -1,5 +1,5 @@
 import { geometry, spec, R, clamp, type Table, type Point, type Ball } from './model'
-import { DRAW_LENGTH, REST_GAP } from './stroke'
+import { MAX_DRAW_LENGTH, REST_GAP } from './stroke'
 
 // Rendering and the swept clearance envelope share the same dimensions.
 export const cueSections = [
@@ -11,7 +11,7 @@ export const cueSections = [
 ] as const
 export const cueBands = [0.722, 0.74, 0.89, 0.905, 1.38, 1.43]
 export const bandRadius = (s: number) => 0.0115 + s * 0.0035
-const maxReach = 1.46 + R + REST_GAP + DRAW_LENGTH
+const maxReach = 1.46 + R + REST_GAP + MAX_DRAW_LENGTH
 const tipRadius = 0.00645,
   taper = 0.012
 const offset = R / 2

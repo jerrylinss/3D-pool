@@ -11,6 +11,7 @@ import {
   RotateCcw,
 } from 'lucide-vue-next'
 import { defaultChase, type Setup } from './game'
+import { chaseCounts } from './model'
 import Rules from './Rules.vue'
 import Cover from './Cover.vue'
 
@@ -34,6 +35,7 @@ const levels = [
 ] as const
 const scores = [
   ['big', '大金'],
+  ['golden', '黄金9'],
   ['small', '小金'],
   ['normal', '普胜'],
   ['foul', '犯规'],
@@ -51,8 +53,8 @@ function launch() {
     >
       <section class="hero">
         <div class="wordmark">
-          <h1>REAL <i>POOL</i></h1>
-          <span>3D 台球俱乐部</span>
+          <h1>菜鸟<i>桌球</i></h1>
+          <span>3D 桌球俱乐部</span>
         </div>
         <Cover />
       </section>
@@ -107,7 +109,7 @@ function launch() {
               标准 85 mm
             </button>
             <button type="button" :aria-pressed="form.wide" @click="form.wide = true">
-              宽袋 90 mm
+              宽袋 96 mm
             </button>
           </div>
         </div>
@@ -118,7 +120,7 @@ function launch() {
             <div class="segments">
               <button
                 type="button"
-                v-for="n in [4, 5, 6, 7, 8, 9]"
+                v-for="n in chaseCounts"
                 :key="n"
                 :aria-pressed="form.chase.count === n"
                 @click="form.chase.count = n"
@@ -178,9 +180,11 @@ function launch() {
   overflow: auto;
   overscroll-behavior: contain;
   background:
-    linear-gradient(110deg, transparent 35%, #02110ef0 95%),
-    radial-gradient(ellipse 63% 76% at 26% 59%, #198572, #085347 42%, #052824 75%, #051714);
-  --accent: #efcb8b;
+    linear-gradient(110deg, transparent 35%, #aadacdf0 95%),
+    radial-gradient(ellipse 63% 76% at 26% 59%, #f6ffef, #b5ebdc 42%, #8cd4c3 75%, #77c4b5);
+  --accent: #096457;
+  --gold: #965410;
+  color: #133f38;
   display: grid;
   padding: max(24px, env(safe-area-inset-top)) max(5vw, env(safe-area-inset-right))
     max(24px, env(safe-area-inset-bottom)) max(5vw, env(safe-area-inset-left));
@@ -215,24 +219,27 @@ function launch() {
   position: relative;
   z-index: 1;
   text-align: center;
-  filter: drop-shadow(1px 6px 10px #001f2099);
+  filter: drop-shadow(1px 6px 10px #12463c33);
   transform: rotate(-5deg);
 }
 h1 {
   font:
-    italic 1000 15.2cqw/0.95 'Arial Black',
-    Arial,
+    1000 15.2cqw/1.1 'Microsoft YaHei',
     sans-serif;
-  letter-spacing: -0.054em;
+  letter-spacing: 0.025em;
   margin: 0;
-  color: #fffae8;
-  -webkit-text-stroke: 0.025em;
+  color: #084e45;
+  -webkit-text-stroke: 0.037em;
+  text-shadow: 0 0.045em #fffbee;
+  transform: skewX(-9deg);
   white-space: nowrap;
 }
 h1 i {
-  color: var(--accent);
+  font-style: normal;
+  color: #b35e0c;
 }
 .wordmark span {
+  white-space: nowrap;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -241,21 +248,21 @@ h1 i {
   letter-spacing: 0.48em;
   font-weight: bold;
   margin-top: 0.75em;
-  color: #fff5d6;
+  color: #245e54;
 }
 .wordmark span:before,
 .wordmark span:after {
   content: '';
   width: 16%;
   height: 1px;
-  background: #d8bb83;
+  background: #4e9283;
 }
 .setup {
   border-radius: 26px;
-  background: linear-gradient(125deg, #102724f5, #081917f7);
-  border: 1px solid #ccfbe429;
+  background: linear-gradient(125deg, #fffffbfa, #f7fffbf5);
+  border: 1px solid #ffffffcc;
   box-shadow:
-    0 22px 70px #00140faa,
+    0 22px 70px #124d4238,
     inset 0 1px #fff1;
   padding: clamp(20px, 2.6vw, 36px);
   display: grid;
@@ -301,8 +308,8 @@ h1 i {
   padding: 19px 0 14px;
   gap: 13px;
   font-weight: bold;
-  border: 1px solid #ffffff17;
-  background: #ffffff04;
+  border: 1px solid #d1e6df;
+  background: #ffffffbd;
 }
 .picks i {
   display: grid;
@@ -334,12 +341,12 @@ h1 i {
     radial-gradient(circle, #fffae8 36%, transparent 38%), #ed9521;
 }
 .picks button[aria-pressed='true'] {
-  background: linear-gradient(#fbd89827, #cfa75c0a);
+  background: linear-gradient(#d5f6eb, #e5faf1);
   border-color: var(--accent);
   color: var(--accent);
 }
 .segments {
-  background: #0004;
+  background: #e3f0eb;
   border-radius: 12px;
   padding: 4px;
   gap: 3px;
@@ -347,13 +354,13 @@ h1 i {
 .segments button {
   font-size: 13px;
   min-height: 34px;
-  color: #b9cac6;
+  color: #3c645a;
   border-radius: 9px;
   gap: 5px;
   white-space: nowrap;
 }
 .segments button[aria-pressed='true'] {
-  background: #27463f;
+  background: #116b5e;
   color: #fff6df;
   box-shadow: 0 2px 4px #0004;
 }
@@ -363,7 +370,7 @@ h1 i {
 }
 .line {
   font-size: 14px;
-  color: #dce9e3;
+  color: #244e44;
   min-height: 32px;
 }
 .line .segments {
@@ -378,18 +385,18 @@ h1 i {
   gap: 7px;
   text-align: center;
   font-size: 13px;
-  color: #bdcfc6;
+  color: #3e635b;
   min-width: 0;
 }
 .values input {
-  color: #ffe1a4;
+  color: #0d5d53;
   text-align: center;
   font: 600 17px Arial;
   width: 100%;
-  border: 1px solid #ffffff27;
+  border: 1px solid #c0d9d1;
   border-radius: 9px;
   height: 38px;
-  background: #0003;
+  background: #fff;
   appearance: textfield;
   -moz-appearance: textfield;
 }
@@ -406,25 +413,31 @@ h1 i {
   font-weight: bold;
   font-size: 17px;
   letter-spacing: 2px;
-  background: linear-gradient(116deg, #fbe3ad, #e7b468);
-  color: #18241f;
+  background: linear-gradient(116deg, #ffdc92, #ffb955);
+  color: #452b0b;
   box-shadow: 0 4px 18px #0003;
 }
 .launch svg {
   stroke-width: 2.5;
 }
 .resume {
-  color: #ccd9d2;
+  color: #386058;
   margin-top: -8px;
 }
+.lobby button:hover {
+  filter: brightness(0.96);
+}
 dialog {
+  background: #fbfffc;
+  --rule-text: #30544b;
+  --rule-heading: #10473e;
   color: inherit;
   width: min(430px, 94vw);
   position: fixed;
   max-height: 88dvh;
 }
 dialog::backdrop {
-  background: #00120fcc;
+  background: #0b393582;
 }
 @media (max-width: 1020px) {
   .layout {
@@ -441,7 +454,7 @@ dialog::backdrop {
 @media (max-width: 760px) and (orientation: portrait), (max-width: 529px) {
   .lobby {
     padding: max(env(safe-area-inset-top), 15px) 14px max(16px, env(safe-area-inset-bottom));
-    background: radial-gradient(ellipse at 35% 22%, #136a5b, #052c27 45%, #061914 95%);
+    background: radial-gradient(ellipse at 35% 22%, #e6fff3, #a0e4d3 45%, #79c8b6 95%);
   }
   .layout {
     grid-template-columns: 1fr;

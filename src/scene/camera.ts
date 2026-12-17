@@ -1,8 +1,9 @@
 import * as T from 'three'
 import { R, type Point } from '../model'
 
-export const DEFAULT_PITCH = 24
-export const MIN_PITCH = 9
+export const DEFAULT_PITCH = 20
+export const DEFAULT_ORBIT_PITCH = 26
+export const MIN_PITCH = 7
 export const MAX_PITCH = 44
 const HOLD = 0.14
 const TRACK = 0.72
@@ -68,7 +69,7 @@ export class CameraRig {
 
 // The radius, field of view and on-screen cue-ball anchor are independent
 // of both rotations. The wheel is the only input that changes magnification.
-export const aimLens = { distance: 1.38, fov: 28, offset: 6.65 }
+export const aimLens = { distance: 1.26, fov: 23, offset: 5.5 }
 
 export function aimPose(
   white: Point,

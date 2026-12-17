@@ -1,6 +1,7 @@
 import { type Ball, type Point, type Table, X, Z, D, R, clamp, geometry } from './model'
 
 export const STEP = 1 / 240
+const restitution = 0.96
 export const events = () => ({
   first: 0,
   rails: new Set<number>(),
@@ -48,6 +49,44 @@ function friction(b: Ball, dt: number) {
   }
   b.wy = Math.sign(b.wy) * Math.max(0, Math.abs(b.wy) - (15 + 0.74 * Math.abs(b.wy)) * dt)
 }
+// A moving object ball can strike two resting neighbours at once in a tight
+// rack. Solve both normal impulses together so the first array entry doesn't
+// take nearly all the energy. Leave individual and moving contacts to collide.
+function splitImpact(balls: Ball[], a: Ball, hit: Sound) {
+  if (!a.id || a.vx * a.vx + a.vz * a.vz < 0.01) return
+  let b: Ball | undefined, c: Ball | undefined
+  for (const other of balls) {
+    if (other.down || !other.id || other.vx || other.vz) continue
+    const dx = other.x - a.x,
+      dz = other.z - a.z
+    if (Math.abs(dx * dx + dz * dz - D * D) > 1e-9 || a.vx * dx + a.vz * dz <= 0) continue
+    if (!b) b = other
+    else if (!c) c = other
+    else return
+  }
+  if (!b || !c) return
+  const db = Math.hypot(b.x - a.x, b.z - a.z),
+    dc = Math.hypot(c.x - a.x, c.z - a.z)
+  const bx = (b.x - a.x) / db,
+    bz = (b.z - a.z) / db
+  const cx = (c.x - a.x) / dc,
+    cz = (c.z - a.z) / dc
+  const u = a.vx * bx + a.vz * bz,
+    v = a.vx * cx + a.vz * cz
+  const cosine = bx * cx + bz * cz
+  // Equal masses: 2j + cosine*k = (1+e)u, cosine*j + 2k = (1+e)v.
+  const scale = (1 + restitution) / (4 - cosine * cosine)
+  const j = scale * (2 * u - cosine * v),
+    k = scale * (2 * v - cosine * u)
+  if (j <= 0 || k <= 0) return
+  b.vx = j * bx
+  b.vz = j * bz
+  c.vx = k * cx
+  c.vz = k * cz
+  a.vx -= b.vx + c.vx
+  a.vz -= b.vz + c.vz
+  hit('ball', Math.max(u, v), a.x, a.z)
+}
 function collide(a: Ball, b: Ball, e: Events, hit: Sound) {
   const dx = b.x - a.x,
     dz = b.z - a.z
@@ -65,7 +104,7 @@ function collide(a: Ball, b: Ball, e: Events, hit: Sound) {
     v = vx * nx + vz * nz
   if (v <= 0) return
   if (!e.first && (a.id === 0 || b.id === 0)) e.first = a.id || b.id
-  const impulse = v * 0.98,
+  const impulse = (v * (1 + restitution)) / 2,
     tangent = clamp((vz * nx - vx * nz - R * (a.wy + b.wy)) / 7, -0.045 * impulse, 0.045 * impulse)
   const ix = nx * impulse - nz * tangent,
     iz = nz * impulse + nx * tangent
@@ -86,7 +125,7 @@ export type Sound = (
 function sink(b: Ball, e: Events, hit: Sound) {
   b.down = 0.001
   e.pots.push(b.id)
-  hit('pot', 2, b.x, b.z)
+  hit('pot', Math.hypot(b.vx, b.vz), b.x, b.z)
 }
 function edges(b: Ball, mode: Table, e: Events, hit: Sound, dt: number) {
   if (Math.abs(b.x) < X - R && Math.abs(b.z) < Z - R) return
@@ -193,6 +232,8 @@ export function step(balls: Ball[], mode: Table, e: Events, hit: Sound = () => {
       b.down = Math.min(1, b.down + STEP * 4)
       continue
     }
+    // Resolve contacts that already touch before firstImpact advances time.
+    splitImpact(balls, b, hit)
     max = Math.max(max, Math.hypot(b.vx, b.vz))
   }
   // Bound travel between contact solves to one fifth of a radius.
@@ -211,6 +252,7 @@ export function step(balls: Ball[], mode: Table, e: Events, hit: Sound = () => {
     for (let pass = 0; pass < 3; pass++) {
       for (let i = 0; i < balls.length; i++)
         if (!balls[i].down) {
+          if (pass === 0) splitImpact(balls, balls[i], hit)
           for (let j = i + 1; j < balls.length; j++)
             if (!balls[j].down) collide(balls[i], balls[j], e, hit)
         }

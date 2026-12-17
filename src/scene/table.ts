@@ -310,9 +310,10 @@ export function table(size: Table) {
       c.strokeStyle = c.fillStyle = '#ebc688'
       c.lineWidth = 6
       c.strokeRect(0, 0, 512, 96)
-      c.font = 'bold 53px Georgia'
+      c.font = 'bold 66px Microsoft YaHei, sans-serif'
       c.textAlign = 'center'
-      c.fillText('R E A L   P O O L', 256, 66)
+      c.textBaseline = 'middle'
+      c.fillText('菜 鸟 桌 球', 256, 48)
     })
     const plate = mesh(
       group,

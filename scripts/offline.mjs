@@ -27,5 +27,5 @@ html = html
       notices.join('\n') +
       '</script></body>',
   )
-await writeFile('Real-Pool.html', html)
-console.log('Offline game saved to Real-Pool.html')
+await writeFile('菜鸟桌球.html', html)
+console.log('Offline game saved to 菜鸟桌球.html')

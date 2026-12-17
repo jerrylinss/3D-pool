@@ -162,26 +162,35 @@ footer > * {
 .dialog button:not(.gold):hover {
   background: #ffffff14;
 }
-.score,
 .tips {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
 }
 .score {
-  border-radius: 16px;
-  padding: 0 18px;
-  min-height: 62px;
-  gap: 12px;
+  position: absolute;
+  left: 0;
+  top: 60px;
+  min-height: 42px;
+  padding: 0 13px;
+  gap: 9px;
+  border-radius: 14px;
+  pointer-events: none;
 }
 .person {
-  gap: 12px;
   position: relative;
-  min-width: 136px;
+  min-width: 90px;
+  height: 42px;
+  font-size: 13px;
+  gap: 7px;
   font-weight: bold;
-  height: 60px;
-  letter-spacing: 1px;
   color: #eee;
+  letter-spacing: 1px;
+}
+.person b {
+  font: 700 21px Arial;
+  margin-left: auto;
+  color: white;
 }
 .person.reverse {
   flex-direction: row-reverse;
@@ -205,7 +214,6 @@ footer > * {
   font-weight: 400;
   margin-top: 2px;
 }
-.avatar,
 .icon {
   width: 35px;
   height: 35px;
@@ -215,15 +223,7 @@ footer > * {
   border-radius: 50%;
   background: #ffffff0e;
 }
-.active .avatar {
-  background: #eeaf431a;
-  border-color: #e7bd73aa;
-}
-.person b {
-  font: 700 27px Arial;
-  margin-left: auto;
-  color: white;
-}
+
 .reverse b {
   margin: 0 auto 0 0;
 }
@@ -238,6 +238,18 @@ footer > * {
   color: var(--gold);
   min-height: 46px;
 }
+.status {
+  position: absolute;
+  top: 88px;
+  right: var(--gap);
+  max-width: min(36vw, 400px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
 nav {
   gap: 11px;
 }
@@ -247,17 +259,9 @@ nav {
   background: #191816ac;
   border-color: #ffffff30;
 }
-.status {
-  position: absolute;
-  top: 102px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-}
 .notice {
+  flex-wrap: wrap;
+  justify-content: flex-end;
   font-size: 13px;
   text-shadow: 0 1px 3px #000;
   gap: 8px;
@@ -294,20 +298,11 @@ nav {
   font: 700 12px Arial;
 }
 @media (min-aspect-ratio: 1.15) and (min-width: 850px) {
-  .overhead .status {
-    top: 87px;
-  }
-  .overhead .score {
-    transform: translateX(-50%) scale(0.86);
-  }
   .overhead header {
     top: 16px;
   }
 }
-.overhead .status {
-  pointer-events: none;
-}
-.overhead .status button {
+.status button {
   pointer-events: auto;
 }
 .views {
@@ -610,9 +605,6 @@ select {
   .power {
     width: 125px;
   }
-  .score {
-    transform: translateX(-50%) scale(0.88);
-  }
 }
 @media (max-width: 840px), (max-height: 600px) {
   header {
@@ -623,9 +615,6 @@ select {
   }
   .brand svg:first-child {
     width: 28px;
-  }
-  .score {
-    transform: translateX(-50%) scale(0.74);
   }
   .icon {
     height: 34px;
@@ -655,22 +644,10 @@ select {
     transform: scale(0.86);
     transform-origin: right center;
   }
-  .status {
-    top: 68px;
-  }
 }
 @media (max-width: 650px) {
   :root {
     --gap: 10px;
-  }
-  .score {
-    top: 48px;
-    transform: translateX(-50%) scale(0.7);
-  }
-  .status {
-    top: 110px;
-    flex-wrap: wrap;
-    justify-content: center;
   }
   .english div,
   .tips {
@@ -726,25 +703,6 @@ select {
   height: 76px;
   bottom: var(--bottom);
 }
-.touch .score {
-  min-height: 42px;
-  gap: 7px;
-  padding: 0 13px;
-  transform: translateX(-50%);
-  border-radius: 13px;
-}
-.touch .person {
-  min-width: 83px;
-  gap: 8px;
-  font-size: 13px;
-  height: 41px;
-}
-.touch .person b {
-  font-size: 21px;
-}
-.touch .avatar {
-  display: none;
-}
 .touch .mode {
   height: 44px;
   gap: 5px;
@@ -764,15 +722,6 @@ select {
 }
 .touch .icon svg {
   width: 18px;
-}
-.touch .status {
-  top: calc(var(--top) + 51px);
-  max-width: 95%;
-  width: max-content;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px;
-  pointer-events: none;
 }
 .touch .status button {
   pointer-events: auto;
@@ -820,6 +769,49 @@ select {
 .touch-tools svg {
   height: 18px;
   width: 18px;
+}
+.lift {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  align-items: center;
+  font-size: 14px;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.lift input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  height: 40px;
+  touch-action: none;
+}
+.views kbd,
+.guide-switch kbd,
+.lift kbd {
+  color: var(--gold);
+  padding: 1px 4px;
+  border-radius: 5px;
+  border: 1px solid #f3cd8744;
+  font: 12px Arial;
+}
+main:not(.touch) .views button {
+  width: 68px;
+}
+.guide-switch {
+  position: absolute;
+  right: var(--gap);
+  bottom: 135px;
+  padding: 0 14px;
+  gap: 7px;
+  border-radius: 14px;
+  height: 40px;
+  color: var(--gold);
+  font-size: 13px;
+}
+.touch .guide-switch {
+  right: var(--right);
+  bottom: calc(var(--bottom) + 83px);
 }
 .touch .tips {
   display: none;
@@ -920,16 +912,10 @@ select {
   font-size: 16px;
 }
 @media (orientation: portrait) {
-  .touch .score {
-    top: 51px;
-  }
-  .touch .status {
-    top: calc(var(--top) + 100px);
-  }
   .touch .views,
   .touch-tools {
     flex-direction: row;
-    top: calc(var(--top) + 153px);
+    top: calc(var(--top) + 121px);
     transform: none;
   }
   .touch .views button,
@@ -955,6 +941,8 @@ select {
   }
   .gesture-hint {
     bottom: calc(var(--bottom) + 87px);
+    left: var(--left);
+    transform: none;
   }
 }
 @media (max-width: 520px) {
@@ -1010,35 +998,19 @@ select {
   .touch header {
     height: 40px;
   }
-  .touch .score {
-    top: 0;
-    min-height: 36px;
-    padding: 0 9px;
-  }
-  .touch .person {
-    min-width: 76px;
-    height: 36px;
-  }
-  .touch .status {
-    top: calc(var(--top) + 44px);
-  }
-  .touch.overhead .status {
-    left: var(--left);
-    max-width: 24%;
-    transform: none;
-  }
-  .touch.overhead .notice {
-    white-space: normal;
-  }
-  .touch.placing .status {
-    top: calc(var(--top) + 48px);
-  }
+
   .touch .views button,
   .touch-tools button {
     height: 43px;
   }
   .gesture-hint {
     bottom: var(--bottom);
+  }
+  .touch-tools {
+    top: min(50%, calc(100% - var(--bottom) - 166px));
+  }
+  .touch .guide-switch {
+    bottom: calc(var(--bottom) + 68px);
   }
   .touch footer {
     height: 64px;
@@ -1066,19 +1038,152 @@ select {
   .touch .gesture-hint {
     display: none;
   }
-  .touch .status {
-    left: var(--left);
-    max-width: 27%;
-    transform: none;
-  }
-  .touch .score {
-    left: 46%;
-  }
   .touch .brand > svg {
     display: none;
   }
   .touch .views button,
   .touch-tools button {
     height: 42px;
+  }
+}
+
+.spin-panel {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 24px;
+  border-radius: 24px;
+  width: min(94vw, 380px);
+  background: #12211fea;
+}
+.spin-panel h2,
+.spin-panel p {
+  margin: 0;
+}
+.spin-panel p {
+  color: #e7dcca;
+  font-size: 13px;
+  text-align: center;
+}
+.spin-panel div {
+  display: flex;
+  justify-content: space-evenly;
+  width: 100%;
+}
+.spin-panel div button {
+  gap: 8px;
+  width: 44%;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+}
+main .spin-panel .dial {
+  width: min(72vw, 280px, 56dvh);
+  height: auto;
+  aspect-ratio: 1;
+  cursor: crosshair;
+}
+main .spin-panel .cueball {
+  inset: 12%;
+}
+main .spin-panel .dial i {
+  height: 18px;
+  width: 18px;
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .spin-panel {
+    width: min(95vw, 600px);
+    padding: 15px;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+  }
+  main .spin-panel .dial {
+    grid-area: 1 / 1 / 5 / 2;
+    width: min(44vw, 74dvh, 280px);
+  }
+  .spin-panel h2 {
+    font-size: 17px;
+  }
+  .spin-panel div button {
+    padding: 0;
+  }
+}
+
+.touch .score {
+  top: 49px;
+}
+.touch .status {
+  top: calc(var(--top) + 49px);
+  gap: 4px;
+  right: var(--right);
+  max-width: 36vw;
+  justify-content: flex-end;
+}
+@media (max-width: 840px), (max-height: 600px) {
+  .score {
+    top: 52px;
+  }
+  .status {
+    top: 62px;
+  }
+  main:not(.touch) .guide-switch {
+    bottom: 100px;
+  }
+}
+@media (orientation: portrait), (max-width: 650px) {
+  .score {
+    padding: 0 8px;
+    gap: 5px;
+  }
+  .person {
+    min-width: 62px;
+    gap: 5px;
+    font-size: 12px;
+  }
+  .person b {
+    font-size: 17px;
+  }
+  .status,
+  .touch .status {
+    max-width: 48vw;
+  }
+  .notice {
+    font-size: 12px;
+    padding: 4px 7px;
+    gap: 4px;
+  }
+}
+@media (max-width: 365px) {
+  .score {
+    padding: 0 5px;
+  }
+  .person {
+    min-width: 54px;
+  }
+  .gesture-hint {
+    font-size: 11px;
+    padding: 5px;
+  }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .touch .score {
+    top: 42px;
+    min-height: 32px;
+  }
+  .touch .person {
+    height: 32px;
+    min-width: 65px;
+  }
+  .touch .status {
+    top: calc(var(--top) + 42px);
+  }
+}
+@media (max-height: 610px) and (orientation: portrait) {
+  .spin-panel {
+    gap: 8px;
+    padding: 14px;
+  }
+  main .spin-panel .dial {
+    width: min(70vw, 48dvh);
   }
 }
