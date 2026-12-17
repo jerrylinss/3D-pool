@@ -4,6 +4,8 @@ PC 浏览器单机台球。支持同机双人对战和自由练习，有中式�
 
 ## 直接试玩
 
+[在线打开 Real Pool 3D](https://jerrylinss.github.io/3D-pool/)
+
 双击根目录的 [Real-Pool.html](./Real-Pool.html)。游戏所需的模型、材质和音效均在本地生成。浏览器需要支持 WebGL 2 并启用硬件加速。
 
 打开后直接进入中式八球。左上角可切换模式，切换后重新开局并清空比分。右上角提供声音、重新开局、全屏和设置。比赛结束后点击「下一局」保留比分并轮换开球方。
@@ -38,6 +40,12 @@ npm run test:browser
 - `npm run build` 先检查 TypeScript，再生成静态站点 `dist/` 和单文件 `Real-Pool.html`。修改代码后需重新构建才能更新离线文件。
 - `npm run test:browser` 使用本机安装的 Chrome 和临时回环服务，检查生产版本与断网单文件，截图放在 `.qa/`。设置环境变量 `BROWSER_CHANNEL=msedge` 可改用 Edge。
 - `src/model.ts` 定义球桌几何与摆球，`src/physics.ts` 处理运动与碰撞，`src/game.ts` 负责每杆结算。`src/scene/` 生成画面，`src/play.ts` 管理输入、音效和帧循环，`src/App.vue` 提供界面。
+
+## GitHub Pages 部署
+
+推送到 `main` 后，[部署工作流](https://github.com/jerrylinss/3D-pool/actions/workflows/pages.yml) 会按 `.nvmrc` 安装 Node.js，执行 `npm ci`、`npm test` 和 `npm run build`。只有测试和构建都通过后才会发布 `dist/`。也可在工作流页面选择 **Run workflow**，从 `main` 手动重新部署。
+
+仓库的 **Settings → Pages → Build and deployment → Source** 应保持为 **GitHub Actions**。Vite 使用相对路径 `./`，确保游戏在 `/3D-pool/` 子目录下可以加载资源。
 
 ## 尺寸与规则依据
 
