@@ -1,18 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { intent, MouseStroke, DRAW_LENGTH, REST_GAP } from '../src/stroke'
+import { aimDrag, MouseStroke, DRAW_LENGTH, REST_GAP } from '../src/stroke'
 
 describe('鼠标运杆', () => {
-  it('用累计位移区分手抖、转向和后拉', () => {
-    for (const [dx, dy] of [
-      [1, 1],
-      [4, 2],
-      [-2, 6],
-      [5, 7],
-    ])
-      expect(intent(dx, dy, false)).toBe('pending')
-    expect(intent(5, 10, false)).toBe('power')
-    expect(intent(-17, 2, false)).toBe('rotate')
-    expect(intent(3, 0, true)).toBe('rotate')
+  it('普通拖动同时调整水平和俯仰，精调和俯仰边界有效', () => {
+    const a = aimDrag(0, 28, 12, -20, 1, false)
+    expect(a.angle).toBeCloseTo(0.036)
+    expect(a.pitch).toBeCloseTo(31.4)
+    const fine = aimDrag(0, 28, 12, -20, 1, true)
+    expect(fine.angle).toBeLessThan(a.angle)
+    expect(fine.pitch).toBeLessThan(a.pitch)
+    expect(aimDrag(0, 28, 0, 500, 1, false).pitch).toBe(7)
+    expect(aimDrag(0, 28, 0, -500, 1, false).pitch).toBe(74)
   })
   it('允许试运杆，在回到起点时只击一次', () => {
     const cue = new MouseStroke()

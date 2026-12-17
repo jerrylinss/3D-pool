@@ -502,15 +502,35 @@ nav {
   height: 100%;
   background: linear-gradient(90deg, #b68441, #ffdb8c);
 }
-.meter input {
-  opacity: 0;
-  cursor: pointer;
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  margin: 0;
-  height: 100%;
+.space-tip kbd {
+  padding: 3px 10px;
+  background: #1d1f19c9;
+  color: var(--gold);
+  font: inherit;
+  border: 1px solid #ffdc9885;
+  border-bottom-width: 2px;
+  border-radius: 6px;
 }
+.lock-notice,
+.shot.armed {
+  border: 1px solid #f3cd87a8;
+  box-shadow: 0 0 20px #e9ae4f1f;
+}
+.lock-notice {
+  padding: 9px 15px;
+  color: var(--gold);
+  background: #251d11ed;
+}
+.shot.armed .gold {
+  background: #352c1d;
+  color: var(--gold);
+  border: 1px solid #dcbb7d99;
+  box-shadow: none;
+}
+.views[inert] {
+  opacity: 0.48;
+}
+
 .gold,
 .gold:hover {
   border: 1px solid #ffe0a7;
@@ -591,7 +611,7 @@ select {
   .modes {
     left: 0;
   }
-  .tips span:last-of-type {
+  .tips span:first-of-type:not(.locked) {
     display: none;
   }
   .tips {
@@ -631,7 +651,7 @@ select {
   nav {
     gap: 5px;
   }
-  .tips span {
+  .tips span:not(.space-tip, .locked) {
     display: none;
   }
   .tips {

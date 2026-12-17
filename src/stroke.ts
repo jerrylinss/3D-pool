@@ -5,12 +5,16 @@ export const REST_GAP = 0.021
 export const DRAW_LENGTH = 0.21
 export const MAX_DRAG = 174
 
-// Use total travel before committing to an axis. Individual samples often
-// contain a few pixels of sideways noise at the start of a backswing.
-export function intent(dx: number, dy: number, fine: boolean) {
-  if (dy >= 8 && dy >= Math.abs(dx) * 0.8) return 'power'
-  if (Math.abs(dx) >= (fine ? 3 : 7) && Math.abs(dx) > Math.abs(dy) * 1.25) return 'rotate'
-  return 'pending'
+export function aimDrag(
+  angle: number,
+  pitch: number,
+  dx: number,
+  dy: number,
+  sense: number,
+  fine: boolean,
+) {
+  const factor = sense * (fine ? 0.06 : 1)
+  return { angle: angle + dx * 0.003 * factor, pitch: clamp(pitch - dy * 0.17 * factor, 7, 74) }
 }
 
 // Only use the most recent forward stroke. Stops and changes of direction

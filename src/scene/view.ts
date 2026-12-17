@@ -7,7 +7,7 @@ import { mesh, table, cue } from './table'
 import { room } from './room'
 import { shadow, sphereSkin, studio } from './materials'
 
-export const DEFAULT_PITCH = 28
+import { CameraRig, DEFAULT_PITCH, aimLens } from './camera'
 export function controls() {
   return {
     angle: 0,
@@ -17,7 +17,9 @@ export function controls() {
     view: 'aim' as 'aim' | 'orbit' | 'top',
     orbit: 0,
     lift: 4,
-    power: 75,
+    locked: false,
+    delivering: false,
+    power: 0,
     spin: { x: 0, z: 0 },
     guide: 1,
     quality: 1,
@@ -125,11 +127,9 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
     quality = -1
   const eye = new T.Vector3(),
     look = new T.Vector3(),
-    center = new T.Vector3()
-  const up = new T.Vector3()
-  let initialized = false,
-    oldBalls: Match['balls'] | undefined,
-    lastMode: Mode | undefined
+    up = new T.Vector3()
+  const rig = new CameraRig()
+  let oldBalls: Match['balls'] | undefined, lastMode: Mode | undefined
   function frame(dt: number) {
     if (lastMode !== game.mode) {
       lastMode = game.mode
@@ -175,10 +175,8 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
     const top = c.view === 'top' || !!game.hand
     const orbit = c.view === 'orbit' || game.moving
     const narrow = Math.max(1, 1.28 / camera.aspect)
-    // Pull back gently as the eye rises so distant targets stay below the HUD.
-    const rise = Math.max(0, c.pitch - DEFAULT_PITCH)
-    const targetFov = top || orbit ? 48 : 36.5 + rise * 0.39
-    const k = initialized ? 1 - Math.exp(-dt * 11) : 1
+    const lens = aimLens(c.pitch)
+    const targetFov = top || orbit ? 48 : lens.fov
     if (top) {
       const wide = camera.aspect > 1.15
       const dist = wide
@@ -195,28 +193,29 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
       // Orbit the eye around the cue ball in the vertical plane of the shot.
       // A constant framing offset keeps the ball visible even at a low pitch.
       const pitch = T.MathUtils.degToRad(c.pitch)
-      const radius = (1.63 + 0.018 * rise) * c.zoom * Math.sqrt(narrow)
+      const radius = lens.distance * c.zoom * Math.sqrt(narrow)
       const d = Math.min(
         radius * Math.cos(pitch),
         f.x === 0 ? Infinity : (3.45 + Math.sign(f.x) * x) / Math.abs(f.x),
         f.z === 0 ? Infinity : (3.19 + Math.sign(f.z) * z) / Math.abs(f.z),
       )
       eye.set(x - d * f.x, R + d * Math.tan(pitch), z - d * f.z)
-      const tilt = pitch - T.MathUtils.degToRad(5.8 + 0.145 * rise)
+      const tilt = pitch - T.MathUtils.degToRad(lens.offset)
       look.set(eye.x + Math.cos(tilt) * f.x, eye.y - Math.sin(tilt), eye.z + Math.cos(tilt) * f.z)
     }
     eye.x = clamp(eye.x, -3.45, 3.45)
     eye.z = clamp(eye.z, -3.19, 3.19)
-    camera.position.lerp(eye, k)
-    center.lerp(look, k)
-    camera.fov +=
-      ((top ? targetFov : Math.min(82, targetFov * Math.pow(narrow, 0.53))) - camera.fov) * k
     if (top) up.set(camera.aspect > 1.15 ? -1 : 0, 0, camera.aspect > 1.15 ? 0 : -1)
     else up.set(0, 1, 0)
-    camera.up.lerp(up, k)
-    camera.updateProjectionMatrix()
-    camera.lookAt(center)
-    initialized = true
+    rig.update(
+      camera,
+      eye,
+      look,
+      up,
+      top ? targetFov : Math.min(82, targetFov * Math.pow(narrow, 0.53)),
+      top ? 'top' : game.moving ? 'follow' : c.view,
+      dt,
+    )
     // Hide overhead fixture when the camera is above it.
     club.children.forEach((o) => {
       if (o.name === 'lamp') o.visible = camera.position.y < 1.53
