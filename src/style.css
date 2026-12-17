@@ -823,6 +823,35 @@ main:not(.touch) .views button {
   color: var(--gold);
   font-size: 13px;
 }
+.placement-actions {
+  position: absolute;
+  bottom: var(--bottom);
+  right: var(--right);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 18px;
+}
+.placement-actions button {
+  min-height: 42px;
+  font-size: 14px;
+}
+.placement-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (orientation: portrait) {
+  .placement-actions {
+    flex-direction: row-reverse;
+    right: 50%;
+    transform: translateX(50%);
+    white-space: nowrap;
+  }
+  .placement-actions button {
+    min-width: 90px;
+  }
+}
 .touch .guide-switch {
   right: var(--right);
   bottom: calc(var(--bottom) + 83px);
@@ -954,7 +983,7 @@ main:not(.touch) .views button {
     display: none;
   }
   .gesture-hint {
-    bottom: calc(var(--bottom) + 87px);
+    bottom: calc(var(--bottom) + 99px);
     left: var(--left);
     transform: none;
   }

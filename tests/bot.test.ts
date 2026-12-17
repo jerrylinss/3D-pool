@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { Match } from '../src/game'
 import { ball } from '../src/model'
-import { resolveCue } from '../src/cue'
+import { DEFAULT_LIFT, resolveCue } from '../src/cue'
 import { planShot, prepareTurn } from '../src/bot'
 
 function play(game: Match) {
   prepareTurn(game)
   const shot = planShot(game, () => 0.5)
-  const cue = resolveCue(game.table, game.balls[0], shot.angle, { x: 0, z: 0 }, 4, game.balls)
+  const cue = resolveCue(
+    game.table,
+    game.balls[0],
+    shot.angle,
+    { x: 0, z: 0 },
+    DEFAULT_LIFT,
+    game.balls,
+  )
   game.start(shot.angle, shot.power / 100, cue.spin, (cue.lift * Math.PI) / 180)
   expect(game.moving).toBe(true)
   for (let i = 0; i < 7200 && game.moving; i++) game.advance(() => {})

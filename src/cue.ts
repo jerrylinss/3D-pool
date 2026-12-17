@@ -15,6 +15,8 @@ const maxReach = 1.46 + R + REST_GAP + MAX_DRAW_LENGTH
 const tipRadius = 0.00645,
   taper = 0.012
 const offset = R / 2
+export const DEFAULT_LIFT = 0
+export const MAX_MANUAL_LIFT = 18
 const maxLift = 26
 const rad = Math.PI / 180
 const minReach = R * Math.cos((30 + maxLift) * rad)
@@ -119,7 +121,11 @@ export function resolveCue(
   // even when the stick slides back and forth along this axis.
   function requiredTop(side: number, d: number, lift: number) {
     const a = lift * rad
-    let top = ((height + tipRadius + taper * d - R) * Math.cos(a) - d * Math.sin(a)) / offset
+    // When the entire cue stays on the bed, a level stroke needs no rail clearance.
+    let top =
+      d >= maxReach
+        ? -Infinity
+        : ((height + tipRadius + taper * d - R) * Math.cos(a) - d * Math.sin(a)) / offset
     let blocker = 0
     // In the plane normal to the shaft, a sphere excludes a disk.
     // Its centre is below the shaft by along*sin(a) plus the chosen offset.

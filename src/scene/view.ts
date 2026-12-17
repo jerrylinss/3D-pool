@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { clamp, R, type Point, type Table } from '../model'
-import { cuePosition, type CuePose } from '../cue'
+import { cuePosition, DEFAULT_LIFT, type CuePose } from '../cue'
 import type { Match } from '../game'
 import { trace, STEP } from '../physics'
 import { mesh, table, cue } from './table'
@@ -16,7 +16,8 @@ export function controls() {
     pitch: DEFAULT_PITCH,
     view: 'aim' as 'aim' | 'orbit' | 'top',
     orbit: 0,
-    lift: 4,
+    lift: DEFAULT_LIFT,
+    placement: null as Point | null,
     locked: false,
     delivering: false,
     power: 0,
@@ -113,6 +114,12 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
   })
   const ring = mesh(scene, new T.RingGeometry(R - 0.0013, R + 0.0008, 56), guideMaterial)
   ring.rotation.x = -Math.PI / 2
+  const previewRing = mesh(
+    scene,
+    new T.RingGeometry(R * 1.4, R * 1.72, 64),
+    new T.MeshBasicMaterial({ color: 0xffd487 }),
+  )
+  previewRing.rotation.x = -Math.PI / 2
   const guides = Array.from({ length: 3 }, () =>
     mesh(scene, new T.CylinderGeometry(0.00135, 0.00135, 1, 8), guideMaterial),
   )
@@ -198,6 +205,16 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
       under.visible = b.down === 0
       sphere.position.set(b.x, R - 0.23 * b.down * b.down, b.z)
       under.position.set(b.x, 0.00045, b.z)
+    }
+    // The pending position is visual only, even if the cue ball was pocketed.
+    const pending = game.hand && c.placement
+    previewRing.visible = !!pending
+    if (pending) {
+      const { sphere, under } = spheres[0]
+      sphere.visible = under.visible = true
+      sphere.position.set(pending.x, R, pending.z)
+      under.position.set(pending.x, 0.00045, pending.z)
+      previewRing.position.set(pending.x, R, pending.z)
     }
     const b = game.balls[0]
     const a = c.angle

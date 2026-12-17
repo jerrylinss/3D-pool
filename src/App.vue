@@ -32,6 +32,7 @@ import PracticePanel from './PracticePanel.vue'
 import StrokeSettings from './StrokeSettings.vue'
 import { useControls } from './play'
 import { color } from './model'
+import { DEFAULT_LIFT, MAX_MANUAL_LIFT } from './cue'
 
 const {
   store: s,
@@ -43,6 +44,9 @@ const {
   begin,
   reset,
   toggleStroke,
+  placementError,
+  clearPlacement,
+  confirmPlacement,
   drawLength,
   liveTuning,
   previousShot,
@@ -98,6 +102,7 @@ const touchKeys = [
   ['单指拖动', '旋转瞄准'],
   ['双指捏合', '缩放瞄准或观察视角'],
   ['轻点「微调」', '切换精细瞄准'],
+  ['先点台面，再点「确认摆放」', '摆放自由球'],
   ['轻点「运杆」', '锁定方向'],
   ['后拉再推回起点', '按距离和速度击球'],
   ['轻点「取消」', '返回瞄准'],
@@ -186,6 +191,7 @@ const keys = [
         class="score glass training"
         :aria-expanded="liveTuning"
         title="练习调校"
+        :disabled="!!g.hand"
         @click="liveTuning = !liveTuning"
       >
         <SlidersHorizontal :size="16" />{{ g.testing ? '单球试杆' : '自由练习' }} · 调校
@@ -207,7 +213,7 @@ const keys = [
     </header>
 
     <PracticePanel
-      v-if="g.practice && liveTuning && !s.home && !s.panel && g.winner < 0"
+      v-if="g.practice && liveTuning && !g.hand && !s.home && !s.panel && g.winner < 0"
       :previous="previousShot"
       @trial="trial"
       @close="liveTuning = false"
@@ -220,8 +226,16 @@ const keys = [
       <div class="notice lock-notice" v-if="locked" role="status">
         <LockKeyhole :size="15" /> {{ c.delivering ? '出杆中' : '运杆中 · 方向已锁定' }}
       </div>
-      <div class="notice" v-else-if="g.hand">
-        {{ g.message }}　{{ g.hand === 'head' ? '点击开球线后方摆放母球' : '点击台面摆放自由球' }}
+      <div class="notice" v-else-if="g.hand" role="status">
+        <template v-if="placementError"
+          >位置不可用，请避开其他球和库边{{ g.hand === 'head' ? '，选在开球线后' : '' }}</template
+        >
+        <template v-else-if="c.placement">可点台面更换位置</template>
+        <template v-else
+          >{{ g.message }}　{{
+            g.hand === 'head' ? '点开球线后方选位' : '点台面选择自由球位置'
+          }}</template
+        >
       </div>
       <div class="notice" v-else-if="c.view === 'orbit'">
         {{ s.touch ? '单指环视 · 双指缩放' : '自由观察　·　WASD 移动，拖动环视，右键返回' }}
@@ -246,6 +260,14 @@ const keys = [
       </template>
     </div>
 
+    <section
+      v-if="s.touch && g.hand && !g.choice && !g.computerTurn && !g.moving && !s.panel"
+      class="placement-actions glass"
+      aria-label="摆放母球"
+    >
+      <button class="gold" :disabled="!c.placement" @click="confirmPlacement">确认摆放</button>
+      <button :disabled="!c.placement" @click="clearPlacement">重选</button>
+    </section>
     <div v-if="g.moving && c.swing === 'hit'" class="status feedback">
       <div class="notice">出杆力度 {{ c.power }}%</div>
     </div>
@@ -319,11 +341,16 @@ const keys = [
         <div>
           <small>{{ raisedPoint ? '实际击球点' : '击球点' }}</small>
           <strong>{{ spinName }}</strong>
-          <span v-if="pose?.adjusted" class="clearance" title="空心点为原选打点，红点为实际打点"
+          <span
+            v-if="pose?.adjusted && (raisedPoint || pose.blocker || pose.lift > 5)"
+            class="clearance"
+            title="空心点为原选打点，红点为实际打点"
             >{{ pose.blocker ? '避让 ' + pose.blocker + ' 号' : '避库' }} ·
             {{ Math.round(pose.lift) }}°</span
           >
-          <span v-else-if="Math.round(c.lift) !== 4">仰角 {{ Math.round(c.lift) }}°</span>
+          <span v-else-if="Math.round(c.lift) !== DEFAULT_LIFT"
+            >仰角 {{ Math.round(c.lift) }}°</span
+          >
         </div>
       </div>
       <div class="tips">
@@ -405,14 +432,19 @@ const keys = [
           @pointermove="spin"
           @dblclick="c.spin = { x: 0, z: 0 }"
         />
-        <p>{{ raisedPoint ? '空心圈为原选位置，红点为避让后的打点' : '在母球上点选或拖动红点' }}</p>
+        <p v-if="raisedPoint">空心圈为原选位置，红点为避让后的打点</p>
+        <p v-else-if="pose?.adjusted">
+          {{ pose.blocker ? '避让 ' + pose.blocker + ' 号' : '自动避库' }}，实际仰角
+          {{ Math.round(pose.lift) }}°，打点不变
+        </p>
+        <p v-else>在母球上点选或拖动红点</p>
         <label class="lift">
           仰角 {{ Math.round(c.lift) }}°
           <input
             aria-label="球杆仰角"
             type="range"
-            min="3"
-            max="18"
+            :min="DEFAULT_LIFT"
+            :max="MAX_MANUAL_LIFT"
             step="1"
             v-model.number="c.lift"
           />

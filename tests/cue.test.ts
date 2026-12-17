@@ -12,6 +12,19 @@ import { REST_GAP, MAX_DRAW_LENGTH } from '../src/stroke'
 import { strike } from '../src/physics'
 
 describe('球杆与库边的体积碰撞', () => {
+  it('零仰角的中杆在长边无遮挡时保持水平，跨库自动抬杆也不产生高杆旋转', () => {
+    const center = { x: 0, z: 0 }
+    const level = resolveCue(8, { x: 0, z: -0.9 }, 0, center, 0)
+    expect(level.lift).toBe(0)
+    expect(level.contact.y).toBeCloseTo(R)
+    expect(level.adjusted).toBe(false)
+    const white = ball(0, 0, X)
+    const cleared = resolveCue(8, white, 0, center, 0)
+    expect(cleared.lift).toBeGreaterThan(0)
+    expect(cleared.spin).toEqual(center)
+    strike(white, 0, 0.5, 0, cleared.spin.z, (cleared.lift * Math.PI) / 180)
+    expect(Math.hypot(white.wx, white.wz)).toBe(0)
+  })
   it('桌面中央不影响正常打点，贴库时修正，转向后恢复用户选择', () => {
     const chosen = { x: 0, z: -0.7 },
       white = { x: 0.2, z: Z - R }

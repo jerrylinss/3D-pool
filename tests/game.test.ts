@@ -136,6 +136,37 @@ describe('桌面与动力学', () => {
     expect(Math.abs(results[1] + 0.025)).toBeLessThan(0.012)
     expect(results[2]).toBeLessThan(-0.055)
   })
+  it.each([-1, 1])('高低杆 %i 平杆减弱，抬杆逐渐恢复，左右塞不受影响', (top) => {
+    const rotation = (degrees: number) => {
+      const a = ball(0, 0, 0)
+      strike(a, 0, 0.45, 0.3, 0.8 * top, (degrees * Math.PI) / 180)
+      const speed = Math.hypot(a.vx, a.vz)
+      expect((a.wy * R) / speed).toBeCloseTo(1.25 * 0.3, 8)
+      return (a.wx * R) / a.vz / (0.8 * top)
+    }
+    expect(rotation(0)).toBeCloseTo(1, 8)
+    expect(rotation(5)).toBeCloseTo(rotation(0), 8)
+    expect(rotation(12)).toBeGreaterThan(rotation(5))
+    expect(rotation(12)).toBeLessThan(rotation(18))
+    expect(rotation(18)).toBeCloseTo(1.25, 8)
+    expect(rotation(26)).toBeCloseTo(rotation(18), 8)
+  })
+  it('相同力度和低杆打点下，平杆回拉距离比明显抬杆时短', () => {
+    const draw = (degrees: number) => {
+      const white = ball(0, 0, 0),
+        target = ball(1, 0, -D - 0.12)
+      strike(white, 0, 0.4, 0, -0.6, (degrees * Math.PI) / 180)
+      const shot = events()
+      for (let i = 0; i < 240; i++) step([white, target], 8, shot)
+      expect(shot.first).toBe(1)
+      return white.z + 0.12
+    }
+    const flat = draw(0),
+      raised = draw(18)
+    expect(flat).toBeGreaterThan(0)
+    expect(draw(12)).toBeGreaterThan(flat)
+    expect(raised).toBeGreaterThan(flat + 0.05)
+  })
   it('左右塞影响碰库反弹', () => {
     const out = [-1, 1].map((side) => {
       const b = ball(0, 0, -Z + 0.1)

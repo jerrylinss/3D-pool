@@ -1,7 +1,7 @@
 import { D, R, X, Z, clamp, geometry, type Point } from './model'
 import type { Match } from './game'
 import { events, STEP, step, strike, trace } from './physics'
-import { resolveCue } from './cue'
+import { DEFAULT_LIFT, resolveCue } from './cue'
 
 const levels = {
   easy: { error: 0.028, cut: 0.69, spread: 0.18 },
@@ -22,7 +22,7 @@ const dot = (a: Point, b: Point) => a.x * b.x + a.z * b.z
 // A softer shot can prevent the cue ball running through into a pocket.
 function scratchRisk(game: Match, yaw: number, power: number) {
   const balls = game.balls.filter((b) => !b.down).map((b) => ({ ...b }))
-  const cue = resolveCue(game.table, balls[0], yaw, { x: 0, z: 0 }, 4, balls)
+  const cue = resolveCue(game.table, balls[0], yaw, { x: 0, z: 0 }, DEFAULT_LIFT, balls)
   strike(balls[0], yaw, power / 100, cue.spin.x, cue.spin.z, (cue.lift * Math.PI) / 180)
   const shot = events()
   for (let i = 0; i < 6 / STEP && step(balls, game.table, shot); i++) {

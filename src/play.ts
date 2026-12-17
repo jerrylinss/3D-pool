@@ -1,5 +1,5 @@
 import { sound } from './impacts'
-import { resolveCue } from './cue'
+import { DEFAULT_LIFT, MAX_MANUAL_LIFT, resolveCue } from './cue'
 import { computed, reactive, ref, shallowReactive, onUnmounted, watch } from 'vue'
 import {
   DRAW_LENGTH,
@@ -142,6 +142,7 @@ export function useControls() {
   const releaseSpeed = new SpeedWindow()
   const drawLength = ref(DRAW_LENGTH)
   const liveTuning = ref(false)
+  const placementError = ref(false)
   const previousShot = ref<{ power: number; speed: number } | null>(null)
   let savedView: ReturnType<typeof controls> | undefined
   const fingers = new Map<number, { x: number; y: number }>()
@@ -209,7 +210,12 @@ export function useControls() {
     c.dragging = false
     stroke = new MouseStroke()
   }
+  function clearPlacement() {
+    c.placement = null
+    placementError.value = false
+  }
   function cancel() {
+    clearPlacement()
     keys.clear()
     fingers.clear()
     pinchDistance = 0
@@ -300,6 +306,17 @@ export function useControls() {
       k = l < 0.1 ? 0 : 1 / Math.max(l, 1)
     c.spin = { x: x * k, z: z * k }
   }
+  function confirmPlacement() {
+    if (!c.placement || !game.hand || game.choice || game.computerTurn || store.panel || store.home)
+      return
+    if (!game.place(c.placement)) {
+      c.placement = null
+      placementError.value = true
+      return
+    }
+    autoAim()
+    changeView('aim')
+  }
   function down(e: PointerEvent) {
     if (store.home || (game.computerTurn && !game.moving)) return
     if (e.pointerType === 'touch') {
@@ -329,10 +346,9 @@ export function useControls() {
     }
     if (game.hand && !game.choice && e.button === 0) {
       const p = view?.pick(e.clientX, e.clientY)
-      if (p && game.place(p)) {
-        autoAim()
-        changeView('aim')
-      } else game.message = '请在可用区域内摆放，避开其他球'
+      c.placement = p && game.valid(p) ? { x: p.x, z: p.z } : null
+      placementError.value = !c.placement
+      if (!store.touch) confirmPlacement()
       return
     }
     if (!ready() && !(game.moving && e.button === 0)) return
@@ -473,7 +489,7 @@ export function useControls() {
   function recenter() {
     if (!ready() || c.locked) return
     c.spin = { x: 0, z: 0 }
-    c.lift = 4
+    c.lift = DEFAULT_LIFT
     c.pitch = DEFAULT_PITCH
     autoAim()
     changeView('aim')
@@ -501,7 +517,11 @@ export function useControls() {
     }
     if (store.panel === 'spin' && (e.code === 'KeyQ' || e.code === 'KeyE')) {
       e.preventDefault()
-      c.lift = clamp(Math.round(c.lift) + (e.code === 'KeyE' ? 1 : -1), 3, 18)
+      c.lift = clamp(
+        Math.round(c.lift) + (e.code === 'KeyE' ? 1 : -1),
+        DEFAULT_LIFT,
+        MAX_MANUAL_LIFT,
+      )
       return
     }
     if (store.panel) return
@@ -531,7 +551,7 @@ export function useControls() {
           (keys.has('ShiftLeft') ? 0.041 : 0.94)
         if (c.view === 'aim')
           c.pitch = clamp(c.pitch + dt * diff('KeyW', 'KeyS') * 28, MIN_PITCH, MAX_PITCH)
-        c.lift = clamp(c.lift + 24 * dt * diff('KeyE', 'KeyQ'), 3, 18)
+        c.lift = clamp(c.lift + 24 * dt * diff('KeyE', 'KeyQ'), DEFAULT_LIFT, MAX_MANUAL_LIFT)
       }
     }
   }
@@ -544,7 +564,7 @@ export function useControls() {
       const shot = planShot(game)
       c.angle = shot.angle
       c.spin = { x: 0, z: 0 }
-      c.lift = 4
+      c.lift = DEFAULT_LIFT
       c.power = shot.power
       c.view = 'top'
     }
@@ -693,6 +713,9 @@ export function useControls() {
     begin,
     reset,
     toggleStroke,
+    placementError,
+    clearPlacement,
+    confirmPlacement,
     drawLength,
     liveTuning,
     previousShot,

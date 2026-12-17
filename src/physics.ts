@@ -24,8 +24,12 @@ export function strike(
   const yaw = angle - 0.018 * side
   b.vx = v * Math.sin(yaw)
   b.vz = -v * Math.cos(yaw)
-  b.wx = (1.25 * top * b.vz) / R
-  b.wz = (-1.25 * top * b.vx) / R
+  // Normal rail clearance can add a few degrees. Keep flat strokes gentle,
+  // then smoothly restore full draw/follow as the player raises the butt.
+  const t = clamp(((lift * 180) / Math.PI - 5) / 13, 0, 1)
+  const spin = top * (1 + 0.25 * t * t * (3 - 2 * t))
+  b.wx = (spin * b.vz) / R
+  b.wz = (-spin * b.vx) / R
   b.wy = (1.25 * side * v) / R
 }
 function friction(b: Ball, dt: number) {
