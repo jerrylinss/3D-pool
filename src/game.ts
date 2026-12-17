@@ -52,6 +52,33 @@ export class Match {
     return this.mode !== 8
   }
   practice = false
+  private savedPractice: Pick<Match, 'balls' | 'opening' | 'shot' | 'targets' | 'message'> | null =
+    null
+  get testing() {
+    return !!this.savedPractice
+  }
+  startTest() {
+    if (!this.practice || this.testing || this.moving || this.hand || this.winner >= 0) return false
+    const { balls, opening, shot, targets, message } = this
+    this.savedPractice = { balls, opening, shot, targets, message }
+    this.opening = false
+    this.message = ''
+    this.shot = events()
+    this.resetTest()
+    return true
+  }
+  resetTest() {
+    if (!this.testing) return
+    // A repeatable straight shot into the right side pocket.
+    this.balls = [ball(0, -0.38, 0), ball(1, 0.18, 0)]
+    this.moving = false
+  }
+  leaveTest() {
+    if (!this.savedPractice) return
+    Object.assign(this, this.savedPractice)
+    this.savedPractice = null
+    this.moving = false
+  }
   score = [0, 0]
   turn = 0
   breaker = 0
@@ -173,6 +200,10 @@ export class Match {
     this.opening = false
     const made = pots.filter((n) => n !== 0),
       scratch = pots.includes(0)
+    if (this.testing) {
+      this.resetTest()
+      return
+    }
     if (this.practice) {
       if (scratch) this.hand = 'any'
       if (this.balls.slice(1).every((b) => b.down)) this.win(0, '清台完成')

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import {
+  SlidersHorizontal,
   Volume2,
   VolumeX,
   Settings,
@@ -27,6 +28,7 @@ import { player as playerName } from './game'
 import SpinDial from './SpinDial.vue'
 import Lobby from './Lobby.vue'
 import Rules from './Rules.vue'
+import PracticePanel from './PracticePanel.vue'
 import StrokeSettings from './StrokeSettings.vue'
 import { useControls } from './play'
 import { color } from './model'
@@ -42,6 +44,9 @@ const {
   reset,
   toggleStroke,
   drawLength,
+  liveTuning,
+  previousShot,
+  trial,
   cycleGuide,
   spin,
   changeView,
@@ -176,7 +181,15 @@ const keys = [
           <span class="colon" v-if="p === 0">:</span>
         </template>
       </section>
-      <section v-else class="score glass training"><Target :size="18" />自由练习</section>
+      <button
+        v-else
+        class="score glass training"
+        :aria-expanded="liveTuning"
+        title="练习调校"
+        @click="liveTuning = !liveTuning"
+      >
+        <SlidersHorizontal :size="16" />{{ g.testing ? '单球试杆' : '自由练习' }} · 调校
+      </button>
       <nav>
         <button
           class="icon glass"
@@ -193,6 +206,12 @@ const keys = [
       </nav>
     </header>
 
+    <PracticePanel
+      v-if="g.practice && liveTuning && !s.home && !s.panel && g.winner < 0"
+      :previous="previousShot"
+      @trial="trial"
+      @close="liveTuning = false"
+    />
     <div class="status" v-if="g.computerTurn && !g.moving">
       <div class="notice" v-if="g.message">{{ g.message }}</div>
       <div class="notice" role="status"><Bot :size="16" />电脑瞄准中 · {{ botLabel }}</div>
@@ -459,6 +478,26 @@ const keys = [
           <label
             >音效音量<input type="range" v-model.number="s.volume" min="0" max="1" step=".05"
           /></label>
+          <details class="credits">
+            <summary>台球录音 · KVV Audio</summary>
+            <p>录音已剪辑、混为单声道并调整音量。部分回放使用变速和滤波。</p>
+            <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener"
+              >CC BY 4.0</a
+            >
+            <a
+              v-for="[id, name] in [
+                [851086, 'Billiard Ball Cue Hit 01'],
+                [851087, 'Billiard Ball Impact 01'],
+                [851090, 'Dropping Ball In Pocket 01'],
+                [851089, 'Dropping Ball In Full Pocket 01'],
+              ]"
+              :key="id"
+              :href="'https://freesound.org/people/KVV_Audio/sounds/' + id + '/'"
+              target="_blank"
+              rel="noopener"
+              >{{ name }}</a
+            >
+          </details>
           <button @click="menu('rules')"><BookOpen />玩法说明</button>
           <button @click="menu('help')"><BookOpen />操作说明</button>
           <button @click="lobby"><Home />主菜单</button>

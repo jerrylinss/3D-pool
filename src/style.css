@@ -232,9 +232,23 @@ footer > * {
   font-size: 22px;
   margin-top: -4px;
 }
+.credits {
+  font-size: 13px;
+  line-height: 1.7;
+  margin-top: 12px;
+}
+.credits summary {
+  cursor: pointer;
+}
+.credits a {
+  display: block;
+  color: var(--gold);
+}
 .training {
+  pointer-events: auto;
   justify-content: center;
-  letter-spacing: 3px;
+  font-size: 13px;
+  letter-spacing: 0;
   color: var(--gold);
   min-height: 46px;
 }

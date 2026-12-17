@@ -6,7 +6,7 @@
 
 [在线打开 菜鸟桌球](https://jerrylinss.github.io/3D-pool/)
 
-双击根目录的 [菜鸟桌球.html](./菜鸟桌球.html)。游戏所需的模型、材质和音效均在本地生成。浏览器需要支持 WebGL 2 并启用硬件加速。
+双击根目录的 [菜鸟桌球.html](./菜鸟桌球.html)。模型和材质在本地生成，台球录音随游戏内嵌，无需联网。浏览器需要支持 WebGL 2 并启用硬件加速。
 
 主菜单中先选玩法和对战方式，点击「玩法说明」可查当前规则。点「开始游戏」进入球桌。对局中点左上角的模式名暂停并返回主菜单，可继续原对局或新开一场。新对局清空比分，「下一局」保留比分并轮换开球方。
 
@@ -37,6 +37,12 @@
 | 犯规 | 对手得 1 | 对手获自由球，犯规进 9 号须复位。个人单局累计第三次犯规判负，该次给对手双倍罚分，不叠加普胜 |
 
 黄金9 按本游戏约定单列，其他计分参考[横琴独牙传奇中式九球公开赛规程第 6.1 节](https://www.taiqiuhq.com/NewsDetail/9201532.html)。为适配短局，游戏采用轮流开球，开球首碰 1 号，无进球时要求至少 2（4–6 球）、3（7 球）或 4（9 球）颗目标球碰库。普通击球首碰后需进球或有球碰库。省略三球过线、推杆、限时及让球。
+
+### 自由练习与单球试杆
+
+选择任意玩法的「自由练习」，点左上角「自由练习 · 调校」打开悬浮窗。拖动标题可以移位，减号可收起。悬浮窗不会暂停击球。桌面直接调节滑块，小屏先选参数。每一杆都会显示力度与母球初速，调校与游戏设置共用同一份参数。
+
+点「单球试杆」暂存原球局，换成母球和 1 号球对准右中袋的固定直球。球停后自动重摆，保留打点和仰角。「原位重试」可提前结束当前试杆。关闭悬浮窗后仍可试打，再次打开后点「返回原局」恢复原先的球位和镜头。
 
 ### 运杆调校
 
@@ -95,8 +101,16 @@ npm run test:mobile
 - `npm run build` 先检查 TypeScript，再生成静态站点 `dist/` 和单文件 `菜鸟桌球.html`。修改代码后需重新构建才能更新离线文件。
 - `npm run test:browser` 使用本机安装的 Chrome 和临时回环服务，检查生产版本与断网单文件，截图放在 `.qa/`。设置环境变量 `BROWSER_CHANNEL=msedge` 可改用 Edge。
 - `npm run test:mobile` 通过浏览器触控模拟检查竖屏和横屏下的布局、拖杆、双指缩放及取消操作。
-- `src/impacts.ts` 合成杆头击球与进袋声。效果设计参考 [SoundDino 台球音效描述](https://sounddino.com/en/effects/billiard/) 与 [KVV Audio 台球录音分类](https://freesound.org/people/KVV_Audio/sounds/851089/)，未嵌入外部录音。
+- `src/impacts.ts` 根据碰撞速度选择实录音效，录音来源见下。
 - `src/model.ts` 定义球桌几何与摆球，`src/physics.ts` 处理运动与碰撞，`src/game.ts` 负责每杆结算。`src/scene/` 生成画面，`src/play.ts` 管理输入、音效和帧循环，`src/App.vue` 提供界面。
+
+## 录音署名
+
+以下录音由 KVV Audio 在 Freesound 发布，使用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可。游戏选取片段、混为单声道、调整电平并淡出，转为 44.1 kHz、16 位 WAV。播放时做轻微变速，碰库声由轻击杆录音降速、低通滤波得到，滚动声为低电平滤波噪声。
+
+- [Billiard Ball Cue Hit 01](https://freesound.org/people/KVV_Audio/sounds/851086/) 用于轻击、重击与碰库。
+- [Billiard Ball Impact 01](https://freesound.org/people/KVV_Audio/sounds/851087/) 用于三档球间碰撞。
+- [Dropping Ball In Pocket 01](https://freesound.org/people/KVV_Audio/sounds/851090/) 与 [Dropping Ball In Full Pocket 01](https://freesound.org/people/KVV_Audio/sounds/851089/) 用于不同速度的进袋。
 
 ## GitHub Pages 部署
 

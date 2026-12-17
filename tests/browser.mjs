@@ -24,6 +24,14 @@ try {
     await p.waitForTimeout(1400)
     await p.screenshot({ path: '.qa/' + name + '.jpg', quality: 92 })
   }
+  await p.addInitScript(() => {
+    window.playedClips = []
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      window.playedClips.push(Math.round(this.buffer.duration * 1000))
+      return start.call(this, ...args)
+    }
+  })
   await p.goto(server.resolvedUrls.local[0])
   await p.waitForSelector('.lobby')
   assert.equal(await p.locator('main').isVisible(), false)
@@ -135,6 +143,41 @@ try {
   await click('[data-player="practice"]')
   await click('.launch')
   await p.waitForSelector('.training')
+  await click('.training')
+  await click('.trial-actions button')
+  assert.match(await p.locator('.training').innerText(), /单球试杆/)
+  await p.getByLabel('速度灵敏度').fill('120')
+  const drag = await p.locator('.handle strong').boundingBox()
+  await p.mouse.move(drag.x + 15, drag.y + 10)
+  await p.mouse.down()
+  await p.mouse.move(drag.x - 25, drag.y + 20)
+  await p.mouse.up()
+  assert.ok((await p.locator('.handle strong').boundingBox()).x < drag.x - 25)
+  await p.evaluate(() => (window.playedClips = []))
+  await click('.shot .gold')
+  await p.mouse.move(670, 360)
+  await p.mouse.down()
+  await p.mouse.move(670, 520)
+  await p.mouse.up()
+  await p.waitForSelector('.trainer .reading')
+  await p.waitForSelector('footer', { timeout: 30000 })
+  await inspect('test-shot')
+  assert.match(await p.locator('.trainer .reading').innerText(), /m\/s/)
+  const events = await p.evaluate(() => window.playedClips)
+  for (const lengths of [
+    [192, 218],
+    [145, 167, 190],
+    [392, 542],
+  ])
+    assert.ok(
+      events.some((ms) => lengths.includes(ms)),
+      String(events),
+    )
+  await click('[aria-label="收起调校"]')
+  await click('[aria-label="展开调校"]')
+  await click('.trial-actions button:last-child')
+  await p.waitForSelector('.status button')
+  await click('[aria-label="关闭调校"]')
   await p.keyboard.press('Escape')
   await p.waitForSelector('.dialog')
   await p.keyboard.press('Escape')

@@ -3,7 +3,9 @@ import { ref, computed } from 'vue'
 import { usePlay } from './play'
 import { defaultTuning, tuningFields, strokePower, SpeedWindow, MAX_DRAG } from './stroke'
 
+defineProps<{ live?: boolean }>()
 const s = usePlay()
+const selected = ref('distance')
 const device = ref<'touch' | 'mouse'>(s.touch ? 'touch' : 'mouse')
 const profile = computed(() => s.tuning[device.value])
 function preview(ms: number) {
@@ -17,15 +19,22 @@ function preview(ms: number) {
 }
 </script>
 <template>
-  <h2>运杆调校</h2>
+  <h2 v-if="!live">运杆调校</h2>
   <div class="profiles">
     <button :aria-pressed="device === 'mouse'" @click="device = 'mouse'">鼠标</button>
     <button :aria-pressed="device === 'touch'" @click="device = 'touch'">触屏</button>
   </div>
-  <p class="stroke-help">
+  <p v-if="!live" class="stroke-help">
     两端分别保存。减少「距离影响」可让短杆更有力。提高「用时影响」会减弱慢杆，缩短测速时长会更看重最后的加速。
   </p>
-  <label v-for="[key, name, min, max, step, unit] in tuningFields" :key="key">
+  <select v-if="live" class="param" aria-label="选择调校参数" v-model="selected">
+    <option v-for="[key, name] in tuningFields" :key="key" :value="key">{{ name }}</option>
+  </select>
+  <label
+    v-for="[key, name, min, max, step, unit] in tuningFields"
+    :key="key"
+    :class="{ selected: key === selected }"
+  >
     <span>{{ name }}</span>
     <input
       type="range"
@@ -37,7 +46,7 @@ function preview(ms: number) {
     />
     <b>{{ profile[key] }}{{ unit }}</b>
   </label>
-  <section class="preview">
+  <section v-if="!live" class="preview">
     <span>滑动默认满杆距离的 55% · {{ s.strokeMode === 'swing' ? '前推' : '松手' }}力度预估</span>
     <div>
       <span v-for="ms in [240, 150, 90]" :key="ms"
@@ -46,10 +55,25 @@ function preview(ms: number) {
     </div>
   </section>
   <button @click="s.tuning[device] = defaultTuning(device === 'touch')">恢复当前设备默认值</button>
-  <button class="gold" @click="s.panel = 'settings'">返回设置</button>
+  <button v-if="!live" class="gold" @click="s.panel = 'settings'">返回设置</button>
 </template>
 
 <style scoped>
+.param {
+  display: none;
+}
+@media (max-width: 750px), (max-height: 590px) {
+  .param {
+    display: block;
+    width: 100%;
+    margin: 6px 0 0;
+    font-size: 14px;
+  }
+  .param ~ label:not(.selected),
+  .param ~ label span {
+    display: none;
+  }
+}
 .profiles,
 .preview div {
   display: flex;

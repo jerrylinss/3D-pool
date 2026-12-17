@@ -1,4 +1,4 @@
-import { impactSamples } from './impacts'
+import { sound } from './impacts'
 import { resolveCue } from './cue'
 import { computed, reactive, ref, shallowReactive, onUnmounted, watch } from 'vue'
 import {
@@ -22,66 +22,6 @@ import { controls, createView } from './scene/view'
 import { DEFAULT_PITCH, DEFAULT_ORBIT_PITCH, MIN_PITCH, MAX_PITCH } from './scene/camera'
 import { clamp, type GameMode } from './model'
 import { STEP, type Sound } from './physics'
-
-function sound() {
-  let ctx: AudioContext | undefined,
-    nextClick = 0
-  function unlock() {
-    ctx ??= new AudioContext()
-    if (ctx.state === 'suspended') void ctx.resume()
-  }
-  const hit = (kind: Parameters<Sound>[0], v: number, x: number, z: number, volume: number) => {
-    if (!ctx || (v < 0.18 && kind !== 'pot')) return
-    let t = ctx.currentTime
-    // A break often delivers the entire rack in one frame. Stagger up to
-    // three impacts without letting rail or rolling sounds mute the first one.
-    if (kind === 'ball') {
-      if (nextClick > t + 0.012) return
-      t = Math.max(t, nextClick)
-      nextClick = t + 0.005
-    }
-    const length = { ball: 0.032, rail: 0.065, pot: 0.33, cue: 0.065, roll: 0.12 }[kind]
-    const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * length), ctx.sampleRate)
-    const samples = buffer.getChannelData(0)
-    if (kind === 'cue' || kind === 'pot') impactSamples(samples, ctx.sampleRate, kind, v)
-    else {
-      const freq = { ball: 2350, rail: 365, roll: 98 }[kind] * (0.92 + 0.14 * Math.random())
-      let prev = 0
-      for (let i = 0; i < samples.length; i++) {
-        const f = i / ctx.sampleRate
-        const a = 2 * Math.PI * freq * f
-        if (kind === 'ball') {
-          // A brief broadband snap, then the rapidly damped shell resonances.
-          const noise = Math.random() - 0.5
-          samples[i] =
-            0.32 * (noise - prev) * Math.exp(-f * 1500) +
-            0.42 * Math.sin(a) * Math.exp(-f * 215) +
-            0.24 * Math.sin(a * 1.83) * Math.exp(-f * 370) +
-            0.16 * Math.sin(a * 2.79) * Math.exp(-f * 630)
-          prev = noise
-          continue
-        }
-        prev = 0.72 * prev + 0.28 * (Math.random() - 0.5)
-        samples[i] =
-          (kind === 'roll'
-            ? prev * 0.068
-            : (Math.sin(a) * 0.35 + Math.sin(a * 2.64) * 0.16 + prev * 2) *
-              Math.exp((-f * 6) / length)) * Math.exp(-f / length)
-      }
-    }
-    const source = ctx.createBufferSource(),
-      gain = ctx.createGain(),
-      pan = ctx.createStereoPanner()
-    gain.gain.value =
-      (volume * (kind === 'pot' ? clamp(0.38 + v / 12, 0.38, 0.72) : clamp(v / 6, 0.08, 0.7))) /
-      (1 + Math.abs(z) * 0.27)
-    pan.pan.value = clamp(x, -0.8, 0.8)
-    source.buffer = buffer
-    source.connect(gain).connect(pan).connect(ctx.destination)
-    source.start(t)
-  }
-  return { unlock, hit, close: () => ctx?.close() }
-}
 
 export const usePlay = defineStore('play', () => {
   const game = shallowReactive(new Match()),
@@ -201,6 +141,9 @@ export function useControls() {
   const pan = new PanFilter()
   const releaseSpeed = new SpeedWindow()
   const drawLength = ref(DRAW_LENGTH)
+  const liveTuning = ref(false)
+  const previousShot = ref<{ power: number; speed: number } | null>(null)
+  let savedView: ReturnType<typeof controls> | undefined
   const fingers = new Map<number, { x: number; y: number }>()
   let pinchDistance = 0,
     pinchZoom = 1,
@@ -241,6 +184,9 @@ export function useControls() {
   }
   function reset(mode: GameMode = game.mode, practice = game.practice, next = false) {
     cancel()
+    liveTuning.value = false
+    savedView = undefined
+    previousShot.value = null
     store.precise = false
     botTime = 0
     game.wide = store.setup.wide
@@ -304,6 +250,28 @@ export function useControls() {
     c.orbitPitch = DEFAULT_ORBIT_PITCH
     c.zoom = 1
   }
+  function trial(action: 'start' | 'retry' | 'leave') {
+    if (!game.practice || store.panel || c.locked || c.delivering) return
+    if (action === 'start') {
+      if (!game.startTest()) return
+      cancel()
+      savedView = { ...c }
+      previousShot.value = null
+      Object.assign(c, controls(), { guide: c.guide, quality: c.quality })
+    } else if (!game.testing) return
+    else if (action === 'leave') {
+      game.leaveTest()
+      cancel()
+      Object.assign(c, savedView, { guide: c.guide, quality: c.quality })
+      savedView = undefined
+      previousShot.value = null
+    } else {
+      game.resetTest()
+      cancel()
+    }
+    if (game.testing) autoAim()
+    acc = 0
+  }
   function strikeNow(power: number, touch = false) {
     c.back = 0
     c.dragging = false
@@ -315,7 +283,10 @@ export function useControls() {
     const actual = pose.value
     if (!actual) return
     game.start(c.angle, strikePower(power, touch), actual.spin, (actual.lift * Math.PI) / 180)
-    hit('cue', power / 11, game.balls[0].x, game.balls[0].z)
+    const white = game.balls[0]
+    const speed = Math.hypot(white.vx, white.vz)
+    if (game.practice) previousShot.value = { power, speed }
+    hit('cue', speed, white.x, white.z)
   }
   function spin(e: PointerEvent) {
     if (store.panel !== 'spin' || !e.isPrimary) return
@@ -509,6 +480,14 @@ export function useControls() {
   }
   function key(e: KeyboardEvent) {
     if (store.home) return
+    // Allow keyboard adjustment without also rotating the cue.
+    if (
+      e.type === 'keydown' &&
+      e.target instanceof HTMLElement &&
+      e.target.closest('.trainer') &&
+      (e.target.matches('select') || e.code.startsWith('Arrow'))
+    )
+      return
     if (e.type === 'keyup') {
       keys.delete(e.code)
       if (e.code === 'Space' && c.locked) cancel()
@@ -606,7 +585,7 @@ export function useControls() {
         if (!game.moving) {
           acc = 0
           stopPointer()
-          c.spin = { x: 0, z: 0 }
+          if (!game.testing) c.spin = { x: 0, z: 0 }
           clearDraw()
           if (game.bot && !game.computerTurn) c.view = 'aim'
           autoAim()
@@ -715,6 +694,9 @@ export function useControls() {
     reset,
     toggleStroke,
     drawLength,
+    liveTuning,
+    previousShot,
+    trial,
     cycleGuide,
     spin,
     changeView,
