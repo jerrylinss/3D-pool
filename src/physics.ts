@@ -1,0 +1,227 @@
+import { type Ball, type Point, type Mode, X, Z, D, R, clamp, geometry } from './model'
+
+export const STEP = 1 / 240
+export const events = () => ({
+  first: 0,
+  rails: new Set<number>(),
+  cross: new Set<number>(),
+  pots: [] as number[],
+  hitRail: false,
+})
+export type Events = ReturnType<typeof events>
+const tables = { 8: geometry(8), 9: geometry(9) }
+const dot = (x: number, z: number, p: Point) => x * p.x + z * p.z
+export function strike(
+  b: Ball,
+  angle: number,
+  power: number,
+  side: number,
+  top: number,
+  lift: number,
+) {
+  const v = (0.18 + power * 9.1) * Math.cos(lift) * Math.sqrt(1 - 0.22 * (side * side + top * top))
+  const yaw = angle - 0.018 * side
+  b.vx = v * Math.sin(yaw)
+  b.vz = -v * Math.cos(yaw)
+  b.wx = (1.25 * top * b.vz) / R
+  b.wz = (-1.25 * top * b.vx) / R
+  b.wy = (1.25 * side * v) / R
+}
+function friction(b: Ball, dt: number) {
+  // Contact velocity v + omega cross (0,-R,0); I = 2 m R² / 5.
+  const sx = b.vx + R * b.wz,
+    sz = b.vz - R * b.wx
+  const slip = Math.hypot(sx, sz)
+  if (slip > 1e-6) {
+    const k = Math.min(2 / 7, (2.08 * dt) / slip)
+    b.vx -= sx * k
+    b.vz -= sz * k
+    b.wx += (2.5 * sz * k) / R
+    b.wz -= (2.5 * sx * k) / R
+  } else {
+    const v = Math.hypot(b.vx, b.vz)
+    const k = v ? Math.max(0, 1 - (0.196 * dt) / v) : 0
+    b.vx *= k
+    b.vz *= k
+    b.wx = b.vz / R
+    b.wz = -b.vx / R
+  }
+  b.wy = Math.sign(b.wy) * Math.max(0, Math.abs(b.wy) - (15 + 0.74 * Math.abs(b.wy)) * dt)
+}
+function collide(a: Ball, b: Ball, e: Events, hit: Sound) {
+  const dx = b.x - a.x,
+    dz = b.z - a.z
+  if (dx * dx + dz * dz > D * D + 1e-12) return
+  const d = Math.hypot(dx, dz) || 1e-9,
+    nx = dx / d,
+    nz = dz / d
+  const shift = (D - d) * 0.5
+  a.x -= shift * nx
+  a.z -= shift * nz
+  b.x += shift * nx
+  b.z += shift * nz
+  const vx = a.vx - b.vx,
+    vz = a.vz - b.vz,
+    v = vx * nx + vz * nz
+  if (v <= 0) return
+  if (!e.first && (a.id === 0 || b.id === 0)) e.first = a.id || b.id
+  const impulse = v * 0.98,
+    tangent = clamp((vz * nx - vx * nz - R * (a.wy + b.wy)) / 7, -0.045 * impulse, 0.045 * impulse)
+  const ix = nx * impulse - nz * tangent,
+    iz = nz * impulse + nx * tangent
+  a.vx -= ix
+  a.vz -= iz
+  b.vx += ix
+  b.vz += iz
+  a.wy += (2.5 * tangent) / R
+  b.wy += (2.5 * tangent) / R
+  if (v > 0.1) hit('ball', v, a.x, a.z)
+}
+export type Sound = (
+  kind: 'ball' | 'rail' | 'pot' | 'cue' | 'roll',
+  speed: number,
+  x: number,
+  z: number,
+) => void
+function edges(b: Ball, mode: Mode, e: Events, hit: Sound) {
+  if (Math.abs(b.x) < X - R && Math.abs(b.z) < Z - R) return
+  const { pockets, rails } = tables[mode]
+  for (const p of pockets) {
+    if ((b.x - p.x) ** 2 + (b.z - p.z) ** 2 < (p.r - 0.008) ** 2) {
+      b.down = 0.001
+      e.pots.push(b.id)
+      hit('pot', 2, b.x, b.z)
+      return
+    }
+  }
+  for (const chain of rails)
+    for (let i = 1; i < chain.length; i++) {
+      const a = chain[i - 1],
+        c = chain[i],
+        dx = c.x - a.x,
+        dz = c.z - a.z
+      const t = clamp(((b.x - a.x) * dx + (b.z - a.z) * dz) / (dx * dx + dz * dz), 0, 1)
+      const x = b.x - a.x - dx * t,
+        z = b.z - a.z - dz * t
+      if (x * x + z * z >= R * R) continue
+      const d = Math.hypot(x, z) || 1e-9,
+        nx = x / d,
+        nz = z / d
+      b.x += nx * (R - d)
+      b.z += nz * (R - d)
+      const v = -nx * b.vx - nz * b.vz
+      if (v <= 0) continue
+      const side = clamp((nz * b.vx - nx * b.vz - b.wy * R) * 0.24, -0.2 * v, 0.2 * v)
+      b.vx += 1.81 * v * nx - side * nz
+      b.vz += 1.81 * v * nz + side * nx
+      b.wy += (side * 2.5) / R
+      if (e.first) {
+        e.hitRail = true
+        if (b.id) e.rails.add(b.id)
+      }
+      if (v > 0.12) hit('rail', v, b.x, b.z)
+    }
+}
+// Solve |relativePosition + relativeVelocity * t|² = D² before advancing.
+// This also catches grazing hits whose endpoints both lie outside the ball.
+function firstImpact(balls: Ball[], limit: number) {
+  let time = limit
+  for (let i = 0; i < balls.length; i++) {
+    const a = balls[i]
+    if (a.down) continue
+    for (let j = i + 1; j < balls.length; j++) {
+      const b = balls[j]
+      if (b.down) continue
+      const x = a.x - b.x,
+        z = a.z - b.z,
+        vx = a.vx - b.vx,
+        vz = a.vz - b.vz
+      const approach = x * vx + z * vz
+      if (approach >= 0) continue
+      const gap = x * x + z * z - D * D
+      if (gap < 1e-12 || gap > -2 * approach * time) continue
+      const speed2 = vx * vx + vz * vz
+      const disc = approach * approach - speed2 * gap
+      if (disc > 0) time = Math.min(time, gap / (Math.sqrt(disc) - approach) + 1e-9)
+    }
+  }
+  return time
+}
+export function step(balls: Ball[], mode: Mode, e: Events, hit: Sound = () => {}) {
+  let max = 0
+  for (const b of balls) {
+    if (b.down) {
+      b.down = Math.min(1, b.down + STEP * 4)
+      continue
+    }
+    max = Math.max(max, Math.hypot(b.vx, b.vz))
+  }
+  // Bound travel between contact solves to one fifth of a radius.
+  const limit = STEP / Math.max(1, Math.ceil((max * STEP) / (R * 0.2)))
+  let left = STEP
+  for (let k = 0; left > 1e-10; k++) {
+    const dt = k < 32 ? firstImpact(balls, Math.min(left, limit)) : Math.min(left, limit)
+    left -= dt
+    for (const b of balls)
+      if (!b.down) {
+        b.x += b.vx * dt
+        b.z += b.vz * dt
+        if (b.id && b.z >= X - R) e.cross.add(b.id)
+        edges(b, mode, e, hit)
+      }
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = 0; i < balls.length; i++)
+        if (!balls[i].down) {
+          for (let j = i + 1; j < balls.length; j++)
+            if (!balls[j].down) collide(balls[i], balls[j], e, hit)
+        }
+    }
+  }
+  for (const b of balls) if (!b.down) friction(b, STEP)
+  return balls.some((b) =>
+    b.down ? b.down < 1 : Math.hypot(b.vx, b.vz, b.wy * R, b.wx * R, b.wz * R) > 0.0001,
+  )
+}
+
+// Ray cast against expanded ball surfaces and rail faces for the aiming guide.
+export function trace(start: Point, dir: Point, balls: Ball[], mode: Mode, skip = 0) {
+  let distance = 5,
+    id = -1,
+    normal = { x: 0, z: 0 }
+  function circle(p: Point, r: number, n: number) {
+    const x = p.x - start.x,
+      z = p.z - start.z,
+      t = dot(x, z, dir),
+      delta = r * r - x * x - z * z + t * t
+    if (delta <= 0 || t <= 0) return
+    const d = Math.max(0, t - Math.sqrt(delta))
+    if (d < distance) {
+      distance = d
+      id = n
+      normal = { x: (x - dir.x * d) / r, z: (z - dir.z * d) / r }
+    }
+  }
+  for (const b of balls) if (!b.down && b.id && b.id !== skip) circle(b, D, b.id)
+  for (const p of tables[mode].pockets) circle(p, p.r - 0.008, -2)
+  for (const rail of tables[mode].rails)
+    for (let i = 1; i < rail.length; i++) {
+      const a = rail[i - 1],
+        b = rail[i],
+        x = b.x - a.x,
+        z = b.z - a.z,
+        l = Math.hypot(x, z)
+      const sign = Math.sign(dot(-z, x, dir)),
+        nx = (-sign * z) / l,
+        nz = (sign * x) / l
+      const d = ((a.x - start.x) * nx + (a.z - start.z) * nz - R) / dot(nx, nz, dir)
+      const t = (start.x + dir.x * d - a.x) * x + (start.z + dir.z * d - a.z) * z
+      if (d >= 0 && d < distance && t >= 0 && t <= l * l) {
+        distance = d
+        id = -1
+        normal = { x: nx, z: nz }
+      }
+      circle(a, R, -1)
+      circle(b, R, -1)
+    }
+  return { x: start.x + dir.x * distance, z: start.z + dir.z * distance, distance, id, normal }
+}

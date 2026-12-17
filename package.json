@@ -1,0 +1,33 @@
+{
+  "name": "real-pool-3d",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build && node scripts/offline.mjs",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:browser": "npm run build && node tests/browser.mjs",
+    "format": "prettier --write src tests scripts vite.config.ts index.html tsconfig.json"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "lucide-vue-next": "^0.542.0",
+    "pinia": "^3.0.3",
+    "three": "~0.180.0",
+    "vue": "^3.5.17"
+  },
+  "devDependencies": {
+    "@types/three": "~0.180.0",
+    "@vitejs/plugin-vue": "^6.0.1",
+    "playwright-core": "^1.55.0",
+    "prettier": "^3.5.3",
+    "typescript": "~5.9.2",
+    "vite": "^7.1.5",
+    "vitest": "^3.2.6",
+    "vue-tsc": "^3.0.6"
+  }
+}
