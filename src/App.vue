@@ -9,7 +9,8 @@ import {
   RotateCcw,
   ChevronDown,
   UserRound,
-  Check,
+  Bot,
+  Home,
   ScanEye,
   Mouse,
   View,
@@ -23,10 +24,12 @@ import {
   Play,
   LocateFixed,
 } from 'lucide-vue-next'
-import { player } from './game'
+import { player as playerName } from './game'
+import Lobby from './Lobby.vue'
+import Rules from './Rules.vue'
 import { DRAW_LENGTH } from './stroke'
 import { useControls } from './play'
-import { color, type Mode } from './model'
+import { color } from './model'
 
 const {
   store: s,
@@ -34,6 +37,8 @@ const {
   c,
   pose,
   canvas,
+  lobby,
+  begin,
   reset,
   toggleStroke,
   spin,
@@ -42,7 +47,11 @@ const {
   cancel,
 } = useControls()
 const canFullscreen = !!document.fullscreenEnabled
-const label = (m: Mode) => (m === 8 ? '中式八球' : '美式九球')
+const label = computed(() =>
+  g.mode === 'chase' ? g.chase.count + ' 球追分' : g.mode === 8 ? '中式八球' : '美式九球',
+)
+const player = (p: number) => (g.bot ? (p === 1 ? '电脑' : '我方') : playerName(p))
+const botLabel = computed(() => (g.bot === 'easy' ? '简单' : g.bot === 'hard' ? '困难' : '标准'))
 const contactSpin = computed(() => pose.value?.spin ?? c.spin)
 const raisedPoint = computed(
   () => Math.hypot(contactSpin.value.x - c.spin.x, contactSpin.value.z - c.spin.z) > 0.02,
@@ -56,7 +65,9 @@ const spinName = computed(
 const locked = computed(() => c.locked || c.delivering)
 const pull = computed(() => Math.round((Math.max(0, c.back) / DRAW_LENGTH) * 100))
 const meter = computed(() => (s.strokeMode === 'swing' && !c.delivering ? pull.value : c.power))
-const disabled = computed(() => !!(g.moving || g.winner >= 0 || g.choice || g.hand))
+const disabled = computed(
+  () => !!(g.computerTurn || g.moving || g.winner >= 0 || g.choice || g.hand),
+)
 function menu(name: string) {
   cancel()
   s.panel = s.panel === name ? '' : name
@@ -106,7 +117,15 @@ const keys = [
 </script>
 
 <template>
+  <Lobby
+    v-if="s.home"
+    :setup="s.setup"
+    :resume="s.started"
+    @start="begin"
+    @resume="s.home = false"
+  />
   <main
+    v-show="!s.home"
     @contextmenu.prevent
     :class="{ overhead: c.view === 'top' || !!g.hand, touch: s.touch, placing: !!g.hand }"
   >
@@ -135,15 +154,17 @@ const keys = [
         </svg>
         <strong>REAL <em>POOL</em></strong>
         <i></i>
-        <button class="mode" @click="menu('mode')">
-          {{ label(g.mode) }} <ChevronDown :size="15" />
+        <button class="mode" title="主菜单" @click="lobby">
+          {{ label }} <ChevronDown :size="15" />
         </button>
       </section>
 
       <section v-if="!g.practice" class="score glass">
         <template v-for="p in [0, 1]" :key="p">
           <div class="person" :class="{ active: g.turn === p, reverse: p }">
-            <span class="avatar"><UserRound :size="19" stroke-width="2.2" /></span>
+            <span class="avatar"
+              ><Bot v-if="p && g.bot" :size="19" /><UserRound v-else :size="19" stroke-width="2.2"
+            /></span>
             <span
               >{{ player(p)
               }}<small v-if="g.groups[p]">{{ g.groups[p] === 1 ? '全色' : '花色' }}</small></span
@@ -168,18 +189,13 @@ const keys = [
         </button>
         <button class="icon glass" title="游戏设置" @click="menu('settings')"><Settings /></button>
       </nav>
-      <section v-if="s.panel === 'mode'" class="modes glass">
-        <template v-for="m in [8, 9] as const" :key="m">
-          <button v-for="practice in [false, true]" :key="+practice" @click="reset(m, practice)">
-            <b class="tiny" :style="{ background: color(m) }">{{ m }}</b
-            >{{ label(m) }} <small>{{ practice ? '自由练习' : '双人对战' }}</small>
-            <Check v-if="m === g.mode && practice === g.practice" :size="16" />
-          </button>
-        </template>
-      </section>
     </header>
 
-    <div class="status" v-if="!g.moving && !g.choice && g.winner < 0">
+    <div class="status" v-if="g.computerTurn && !g.moving">
+      <div class="notice" v-if="g.message">{{ g.message }}</div>
+      <div class="notice" role="status"><Bot :size="16" />电脑瞄准中 · {{ botLabel }}</div>
+    </div>
+    <div class="status" v-else-if="!g.moving && !g.choice && g.winner < 0">
       <div class="notice lock-notice" v-if="locked" role="status">
         <LockKeyhole :size="15" /> {{ c.delivering ? '出杆中' : '运杆中 · 方向已锁定' }}
       </div>
@@ -191,9 +207,11 @@ const keys = [
       </div>
       <template v-else>
         <div class="notice" v-if="g.message">{{ g.message }}</div>
-        <div class="notice" v-if="g.fouls[g.turn] === 2">已连续两次犯规，再次犯规将判负</div>
-        <div class="notice" v-if="g.opening || (g.mode === 9 && !g.practice) || g.groups[g.turn]">
-          <i></i>{{ g.opening ? '开球' : g.mode === 9 ? '首碰目标' : '剩余目标' }}
+        <div class="notice" v-if="g.fouls[g.turn] === 2">
+          {{ g.mode === 'chase' ? '本局累计两次犯规，再犯判负' : '已连续两次犯规，再次犯规将判负' }}
+        </div>
+        <div class="notice" v-if="g.opening || (g.rotation && !g.practice) || g.groups[g.turn]">
+          <i></i>{{ g.opening ? '开球' : g.rotation ? '首碰目标' : '剩余目标' }}
           <template v-if="!g.opening"
             ><b class="tiny" v-for="n in g.legal()" :key="n" :style="{ background: color(n) }">{{
               n
@@ -329,12 +347,12 @@ const keys = [
     </footer>
     <div
       class="overlay"
-      v-if="s.error || (s.panel && s.panel !== 'mode') || g.winner >= 0 || g.choice"
+      v-if="s.error || s.panel || g.winner >= 0 || (g.choice && !g.computerTurn)"
       @click.self="s.panel = ''"
     >
       <div class="dialog glass">
         <button class="close" v-if="s.panel" @click="s.panel = ''"><X /></button>
-        <template v-if="s.error">{{ s.error }}</template>
+        <template v-if="s.error">{{ s.error }}<button @click="lobby">主菜单</button></template>
         <template v-else-if="s.panel === 'settings'">
           <h2>游戏设置</h2>
           <label
@@ -363,6 +381,15 @@ const keys = [
               <option value="2">新手 · 长线</option>
             </select></label
           >
+          <label v-if="g.mode !== 9"
+            >中式袋口<select v-model="s.setup.wide" aria-label="中式袋口">
+              <option :value="false">标准 · 85 mm</option>
+              <option :value="true">宽袋 · 90 mm</option>
+            </select></label
+          >
+          <p v-if="g.mode !== 9 && s.setup.wide !== g.wide" class="stroke-help">
+            新袋口从下一局或重新开局起生效。
+          </p>
           <label
             >画面精度<select v-model.number="c.quality">
               <option value="0">流畅</option>
@@ -385,9 +412,17 @@ const keys = [
           <label
             >音效音量<input type="range" v-model.number="s.volume" min="0" max="1" step=".05"
           /></label>
+          <button @click="menu('rules')"><BookOpen />玩法说明</button>
           <button @click="menu('help')"><BookOpen />操作说明</button>
+          <button @click="lobby"><Home />主菜单</button>
           <button class="gold" @click="s.panel = ''"><Play />继续游戏</button>
         </template>
+        <Rules
+          v-else-if="s.panel === 'rules'"
+          :mode="g.mode"
+          :chase="g.chase"
+          :practice="g.practice"
+        />
         <template v-else-if="s.panel === 'help'">
           <h2>操作说明</h2>
           <label v-for="[key, txt] in s.touch ? touchKeys : keys" :key="key"
@@ -403,7 +438,11 @@ const keys = [
         <template v-else-if="g.winner >= 0">
           <h2>{{ g.practice ? '练习完成' : player(g.winner) + '获胜' }}</h2>
           <p>{{ g.message }}</p>
+          <p v-if="!g.practice">
+            累计{{ g.mode === 'chase' ? '积分' : '比分' }}　{{ g.score[0] }} ∶ {{ g.score[1] }}
+          </p>
           <button class="gold" @click="reset(g.mode, g.practice, true)">下一局</button>
+          <button @click="lobby"><Home />主菜单</button>
         </template>
         <template v-else-if="g.choice">
           <h2>
@@ -423,6 +462,7 @@ const keys = [
             <button @click="restart(true)">由对手重新开球</button>
           </template>
           <button v-else @click="accept(true)">交给对手击球</button>
+          <button @click="lobby"><Home />主菜单</button>
         </template>
       </div>
     </div>

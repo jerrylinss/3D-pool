@@ -1,5 +1,5 @@
 import { resolveCue } from './cue'
-import { computed, reactive, ref, shallowReactive, onMounted, onUnmounted, watch } from 'vue'
+import { computed, reactive, ref, shallowReactive, onUnmounted, watch } from 'vue'
 import {
   DRAW_LENGTH,
   REST_GAP,
@@ -10,10 +10,11 @@ import {
   type StrokeMode,
 } from './stroke'
 import { defineStore } from 'pinia'
-import { Match } from './game'
+import { Match, defaultChase, type Setup } from './game'
+import { planShot, prepareTurn } from './bot'
 import { controls, createView } from './scene/view'
 import { DEFAULT_PITCH, MIN_PITCH, MAX_PITCH } from './scene/camera'
-import { clamp, type Mode } from './model'
+import { clamp, type GameMode } from './model'
 import { STEP, type Sound } from './physics'
 
 function sound() {
@@ -66,15 +67,36 @@ export const usePlay = defineStore('play', () => {
     sense = ref(1),
     full = ref(false),
     error = ref('')
+  const home = ref(true),
+    started = ref(false)
+  const setup = reactive<Setup>({
+    mode: 8,
+    opponent: 'local',
+    difficulty: 'normal',
+    chase: { ...defaultChase },
+    wide: true,
+  })
   const strokeMode = ref<StrokeMode>('swing')
   const touch = ref(window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0)
   const precise = ref(false)
   const storageKey = 'real-pool.stroke-mode'
   try {
+    if (localStorage.getItem('real-pool.pockets') === '85') setup.wide = false
     if (localStorage.getItem(storageKey) === 'release') strokeMode.value = 'release'
   } catch {
     /* The offline file can run without storage access. */
   }
+  watch(
+    () => setup.wide,
+    (wide) => {
+      if (game.opening && !game.moving && !c.delivering) game.wide = wide
+      try {
+        localStorage.setItem('real-pool.pockets', wide ? '90' : '85')
+      } catch {
+        /* session only */
+      }
+    },
+  )
   watch(strokeMode, (mode) => {
     try {
       localStorage.setItem(storageKey, mode)
@@ -82,7 +104,22 @@ export const usePlay = defineStore('play', () => {
       /* keep this session's setting */
     }
   })
-  return { game, c, panel, audio, volume, sense, full, error, strokeMode, touch, precise }
+  return {
+    game,
+    c,
+    setup,
+    home,
+    started,
+    panel,
+    audio,
+    volume,
+    sense,
+    full,
+    error,
+    strokeMode,
+    touch,
+    precise,
+  }
 })
 
 export function useControls() {
@@ -94,7 +131,7 @@ export function useControls() {
   const pose = computed(() =>
     game.moving || game.hand || game.winner >= 0
       ? null
-      : resolveCue(game.mode, game.balls[0], c.angle, c.spin, c.lift, game.balls),
+      : resolveCue(game.table, game.balls[0], c.angle, c.spin, c.lift, game.balls),
   )
   const fx = sound(),
     keys = new Set<string>()
@@ -127,11 +164,35 @@ export function useControls() {
   const hit: Sound = (kind, v, x, z) => {
     if (store.audio) fx.hit(kind, v, x, z, store.volume)
   }
+  let botTime = 0
   const ready = () =>
-    !store.panel && !game.moving && !game.hand && !game.choice && game.winner < 0 && !shotDelay
-  function reset(mode: Mode = game.mode, practice = game.practice, next = false) {
+    !store.home &&
+    !game.computerTurn &&
+    !store.panel &&
+    !game.moving &&
+    !game.hand &&
+    !game.choice &&
+    game.winner < 0 &&
+    !shotDelay
+  function lobby() {
+    cancel()
+    store.panel = ''
+    store.home = true
+  }
+  function begin(options: Setup) {
+    Object.assign(store.setup, options)
+    game.bot = options.opponent === 'bot' ? options.difficulty : null
+    game.chase = { ...options.chase }
+    reset(options.mode, options.opponent === 'practice')
+    store.started = true
+    store.home = false
+    if (store.audio) fx.unlock()
+  }
+  function reset(mode: GameMode = game.mode, practice = game.practice, next = false) {
     cancel()
     store.precise = false
+    botTime = 0
+    game.wide = store.setup.wide
     game.reset(mode, practice, next)
     Object.assign(c, controls(), { guide: c.guide, quality: c.quality })
     shotDelay = 0
@@ -157,7 +218,7 @@ export function useControls() {
     pinchDistance = 0
     stopPointer()
     c.locked = false
-    if (!game.moving && !shotDelay) clearDraw()
+    if (!game.moving && !shotDelay && !game.computerTurn) clearDraw()
   }
   function lockAim() {
     if (!ready() || c.view === 'orbit' || c.locked) return
@@ -215,6 +276,7 @@ export function useControls() {
     c.spin = { x: x * k, z: z * k }
   }
   function down(e: PointerEvent) {
+    if (store.home || (game.computerTurn && !game.moving)) return
     if (e.pointerType === 'touch') {
       store.touch = true
       if (!store.panel && !game.hand && !game.choice && game.winner < 0 && !shotDelay) {
@@ -307,7 +369,7 @@ export function useControls() {
         if (!c.dragging && distance < 3) return
         c.dragging = true
         if (store.strokeMode === 'swing') {
-          const sample = stroke.update(distance, e.timeStamp)
+          const sample = stroke.update(distance, e.timeStamp, e.pointerType === 'touch')
           c.swing = sample.contact ? 'hit' : stroke.armed ? 'armed' : 'draw'
           c.back = sample.back
           c.power = sample.power
@@ -321,7 +383,11 @@ export function useControls() {
             const speed = distance / Math.max(8, e.timeStamp - pullStart)
             const reach = clamp((distance - 8) / 166, 0, 1)
             c.power = clamp(
-              Math.round(100 * reach * (0.65 + 0.35 * clamp(speed / 1.1, 0, 1))),
+              Math.round(
+                100 *
+                  reach ** (e.pointerType === 'touch' ? 1.15 : 1) *
+                  (0.65 + 0.35 * clamp(speed / 1.1, 0, 1)),
+              ),
               0,
               100,
             )
@@ -387,6 +453,7 @@ export function useControls() {
     changeView('aim')
   }
   function key(e: KeyboardEvent) {
+    if (store.home) return
     if (e.type === 'keyup') {
       keys.delete(e.code)
       if (e.code === 'Space' && c.locked) cancel()
@@ -430,10 +497,32 @@ export function useControls() {
   let old = 0,
     acc = 0,
     lastRoll = 0
+  function computer(dt: number) {
+    if (!botTime) {
+      prepareTurn(game)
+      const shot = planShot(game)
+      c.angle = shot.angle
+      c.spin = { x: 0, z: 0 }
+      c.lift = 4
+      c.power = shot.power
+      c.view = 'top'
+    }
+    botTime += dt
+    // Use the same frame clock as play so pause, returning home and resets
+    // cannot leave an outstanding strike in a different match.
+    const draw = clamp((botTime - 0.65) / 0.52, 0, 1)
+    c.back = DRAW_LENGTH * (c.power / 100) * draw * (1 - clamp((botTime - 1.28) / 0.18, 0, 1))
+    if (botTime >= 1.46) {
+      botTime = 0
+      strikeNow(c.power)
+    }
+  }
   function frame(now: number) {
     const dt = clamp((now - old) * 0.001, 0, 0.16)
     old = now
+    if (store.home) return
     if (!store.panel) {
+      if (game.computerTurn && !game.moving) computer(dt)
       keyboard(dt)
       if (shotDelay) {
         shotDelay = Math.max(0, shotDelay - dt)
@@ -457,6 +546,7 @@ export function useControls() {
           stopPointer()
           c.spin = { x: 0, z: 0 }
           clearDraw()
+          if (game.bot && !game.computerTurn) c.view = 'aim'
           autoAim()
         }
         dirty = true
@@ -478,64 +568,93 @@ export function useControls() {
     },
     { flush: 'sync' },
   )
-  onMounted(() => {
-    try {
-      view = createView(canvas.value!, game, c)
-    } catch (e) {
-      store.error = '无法启动 3D 画面，请启用浏览器硬件加速并检查 WebGL 2 支持。'
-      console.error(e)
-      return
-    }
-    const opt = { signal: abort.signal }
-    const el = canvas.value!
-    el.addEventListener('pointerdown', down, opt)
-    el.addEventListener('pointermove', move, opt)
-    el.addEventListener('pointerup', up, opt)
-    const lost = (e: PointerEvent) => {
-      fingers.delete(e.pointerId)
-      if (!fingers.size) pinchDistance = 0
-      if (pointer === e.pointerId) cancel()
-    }
-    el.addEventListener('pointercancel', lost, opt)
-    el.addEventListener('lostpointercapture', lost, opt)
-    el.addEventListener(
-      'wheel',
-      (e) => {
-        if (!store.panel && !c.locked && !shotDelay && pointer === -1)
-          c.zoom = clamp(c.zoom + Math.sign(e.deltaY) * 0.065, 0.55, 1.55)
-      },
-      opt,
-    )
-    window.addEventListener('keydown', key, opt)
-    window.addEventListener('keyup', key, opt)
-    window.addEventListener('blur', cancel, opt)
-    window.addEventListener(
-      'resize',
-      () => {
-        if (fingers.size || c.dragging) cancel()
-        dirty = true
-      },
-      opt,
-    )
-    document.addEventListener(
-      'visibilitychange',
-      () => {
-        if (document.hidden) cancel()
-      },
-      opt,
-    )
-    document.addEventListener(
-      'fullscreenchange',
-      () => (store.full = !!document.fullscreenElement),
-      opt,
-    )
-    raf = requestAnimationFrame(frame)
-  })
+  watch(
+    () => store.home,
+    (home) => {
+      if (home || store.error) return
+      dirty = true
+      old = performance.now()
+      cancelAnimationFrame(raf)
+      if (view) {
+        raf = requestAnimationFrame(frame)
+        return
+      }
+      try {
+        view = createView(canvas.value!, game, c)
+      } catch (e) {
+        store.error = '无法启动 3D 画面，请启用浏览器硬件加速并检查 WebGL 2 支持。'
+        console.error(e)
+        return
+      }
+      const opt = { signal: abort.signal }
+      const el = canvas.value!
+      // Pointer events own the canvas gestures. Prevent a fast stroke from
+      // being interpreted as a fling that consumes the next tap on the HUD.
+      el.addEventListener('touchstart', (e) => e.preventDefault(), { ...opt, passive: false })
+      el.addEventListener('pointerdown', down, opt)
+      el.addEventListener('pointermove', move, opt)
+      el.addEventListener('pointerup', up, opt)
+      const lost = (e: PointerEvent) => {
+        fingers.delete(e.pointerId)
+        if (!fingers.size) pinchDistance = 0
+        if (pointer === e.pointerId) cancel()
+      }
+      el.addEventListener('pointercancel', lost, opt)
+      el.addEventListener('lostpointercapture', lost, opt)
+      el.addEventListener(
+        'wheel',
+        (e) => {
+          if (!store.panel && !c.locked && !shotDelay && pointer === -1)
+            c.zoom = clamp(c.zoom + Math.sign(e.deltaY) * 0.065, 0.55, 1.55)
+        },
+        opt,
+      )
+      window.addEventListener('keydown', key, opt)
+      window.addEventListener('keyup', key, opt)
+      window.addEventListener('blur', cancel, opt)
+      window.addEventListener(
+        'resize',
+        () => {
+          if (fingers.size || c.dragging) cancel()
+          dirty = true
+        },
+        opt,
+      )
+      document.addEventListener(
+        'visibilitychange',
+        () => {
+          if (document.hidden) cancel()
+        },
+        opt,
+      )
+      document.addEventListener(
+        'fullscreenchange',
+        () => (store.full = !!document.fullscreenElement),
+        opt,
+      )
+      raf = requestAnimationFrame(frame)
+    },
+    { flush: 'post' },
+  )
   onUnmounted(() => {
     abort.abort()
     cancelAnimationFrame(raf)
     view?.destroy()
     void fx.close()
   })
-  return { store, game, c, pose, canvas, reset, toggleStroke, spin, changeView, recenter, cancel }
+  return {
+    store,
+    game,
+    c,
+    pose,
+    canvas,
+    lobby,
+    begin,
+    reset,
+    toggleStroke,
+    spin,
+    changeView,
+    recenter,
+    cancel,
+  }
 }

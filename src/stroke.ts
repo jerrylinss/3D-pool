@@ -10,11 +10,14 @@ export const MAX_DRAG = 174
 export function dragScale(height: number, touch: boolean) {
   return touch ? MAX_DRAG / clamp(height * 0.235, 80, 165) : 1
 }
-export function swingPower(draw: number, speed: number) {
+export function swingPower(draw: number, speed: number, touch = false) {
   // Distance bounds the energy available to a short stroke. Forward speed
   // is sampled immediately before impact, not averaged over warm-up strokes.
   const reach = clamp(draw / MAX_DRAG, 0, 1)
   const pace = clamp(speed / 1.25, 0, 1.5)
+  // A short touch gesture can end in a single very fast sample. Bound its
+  // energy by travel while preserving the full range for long strokes.
+  if (touch) return Math.round(100 * reach ** 0.94 * Math.min(1, pace ** 0.8))
   return clamp(Math.round(100 * Math.sqrt(reach) * pace), 0, 100)
 }
 
@@ -73,7 +76,7 @@ export class MouseStroke {
   private samples: { distance: number; time: number }[] = []
   private finished = false
 
-  update(distance: number, time: number) {
+  update(distance: number, time: number, touch = false) {
     if (this.finished) return { back: 0, power: 0, contact: false }
     const forward = this.previous - distance
     if (distance >= 18) this.armed = true
@@ -98,7 +101,7 @@ export class MouseStroke {
       const travel = first.distance + (second.distance - first.distance) * fraction - distance
       speed = travel / Math.max(8, time - start)
     }
-    const power = swingPower(this.backswing, speed)
+    const power = swingPower(this.backswing, speed, touch)
     const contact = this.armed && distance <= 0 && forward > 0
     this.finished = contact
     // A full forward stroke returns the pointer to the mouse-down position.

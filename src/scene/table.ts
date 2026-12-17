@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { cueSections, cueBands, bandRadius } from '../cue'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-import { X, Z, geometry, spec, backing, type Pocket, type Mode } from '../model'
+import { X, Z, geometry, spec, backing, type Pocket, type Table } from '../model'
 import { canvas, cloth, timber } from './materials'
 
 export const mat = (color: string | number, roughness = 0.6, metalness = 0) =>
@@ -118,10 +118,11 @@ function roundedPocket(
   }
   frame.add(stitch)
 }
-export function table(mode: Mode) {
+export function table(size: Table) {
+  const mode = size === 'wide' ? 8 : size
   const group = new T.Group()
-  const { pockets, rails } = geometry(mode),
-    t = spec[mode],
+  const { pockets, rails } = geometry(size),
+    t = spec[size],
     W = X + t.rail,
     L = Z + t.end,
     H = t.height

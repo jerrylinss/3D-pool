@@ -1,4 +1,4 @@
-import { type Ball, type Point, type Mode, X, Z, D, R, clamp, geometry } from './model'
+import { type Ball, type Point, type Table, X, Z, D, R, clamp, geometry } from './model'
 
 export const STEP = 1 / 240
 export const events = () => ({
@@ -9,7 +9,7 @@ export const events = () => ({
   hitRail: false,
 })
 export type Events = ReturnType<typeof events>
-const tables = { 8: geometry(8), 9: geometry(9) }
+const tables = { 8: geometry(8), 9: geometry(9), wide: geometry('wide') }
 const dot = (x: number, z: number, p: Point) => x * p.x + z * p.z
 export function strike(
   b: Ball,
@@ -83,9 +83,27 @@ export type Sound = (
   x: number,
   z: number,
 ) => void
-function edges(b: Ball, mode: Mode, e: Events, hit: Sound) {
+function sink(b: Ball, e: Events, hit: Sound) {
+  b.down = 0.001
+  e.pots.push(b.id)
+  hit('pot', 2, b.x, b.z)
+}
+function edges(b: Ball, mode: Table, e: Events, hit: Sound, dt: number) {
   if (Math.abs(b.x) < X - R && Math.abs(b.z) < Z - R) return
   const { pockets, rails } = tables[mode]
+  // A single substep can cross both the capture circle and a rounded jaw.
+  // Use the guide's swept first contact to order these near-simultaneous hits.
+  for (const p of pockets) {
+    if ((b.x - p.x) ** 2 + (b.z - p.z) ** 2 > p.capture ** 2) continue
+    const speed = Math.hypot(b.vx, b.vz)
+    const prev = { x: b.x - b.vx * dt, z: b.z - b.vz * dt }
+    if (
+      speed &&
+      (prev.x - p.x) ** 2 + (prev.z - p.z) ** 2 > p.capture ** 2 &&
+      trace(prev, { x: b.vx / speed, z: b.vz / speed }, [], mode).id === -2
+    )
+      return sink(b, e, hit)
+  }
   // A curved lip is one continuous cushion. Resolve only its closest
   // point so neighbouring samples cannot apply multiple impulses.
   for (const chain of rails) {
@@ -129,10 +147,7 @@ function edges(b: Ball, mode: Mode, e: Events, hit: Sound) {
   // visible mouth alone does not count as falling in.
   for (const p of pockets) {
     if ((b.x - p.x) ** 2 + (b.z - p.z) ** 2 < p.capture ** 2) {
-      b.down = 0.001
-      e.pots.push(b.id)
-      hit('pot', 2, b.x, b.z)
-      return
+      return sink(b, e, hit)
     }
   }
 }
@@ -161,7 +176,7 @@ function firstImpact(balls: Ball[], limit: number) {
   }
   return time
 }
-export function step(balls: Ball[], mode: Mode, e: Events, hit: Sound = () => {}) {
+export function step(balls: Ball[], mode: Table, e: Events, hit: Sound = () => {}) {
   let max = 0
   for (const b of balls) {
     if (b.down) {
@@ -191,7 +206,7 @@ export function step(balls: Ball[], mode: Mode, e: Events, hit: Sound = () => {}
         b.x += b.vx * dt
         b.z += b.vz * dt
         if (b.id && b.z >= X - R) e.cross.add(b.id)
-        edges(b, mode, e, hit)
+        edges(b, mode, e, hit, dt)
       }
     for (let pass = 0; pass < 3; pass++) {
       for (let i = 0; i < balls.length; i++)
@@ -208,7 +223,7 @@ export function step(balls: Ball[], mode: Mode, e: Events, hit: Sound = () => {}
 }
 
 // Ray cast against expanded ball surfaces and rail faces for the aiming guide.
-export function trace(start: Point, dir: Point, balls: Ball[], mode: Mode, skip = 0) {
+export function trace(start: Point, dir: Point, balls: Ball[], mode: Table, skip = 0) {
   let distance = 5,
     id = -1,
     normal = { x: 0, z: 0 }

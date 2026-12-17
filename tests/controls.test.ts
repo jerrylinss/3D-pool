@@ -17,7 +17,7 @@ describe('鼠标运杆', () => {
     const fine = aimDrag(0, 28, 12, -20, 1, true)
     expect(fine.angle).toBeLessThan(a.angle)
     expect(fine.pitch).toBeLessThan(a.pitch)
-    expect(aimDrag(0, 28, 0, 500, 1, false).pitch).toBe(11)
+    expect(aimDrag(0, 28, 0, 500, 1, false).pitch).toBe(9)
     expect(aimDrag(0, 28, 0, -500, 1, false).pitch).toBe(44)
   })
   it('向左横扫一圈时过滤轻微上下漂移，转为竖向拖动立刻恢复俯仰', () => {
@@ -82,7 +82,7 @@ describe('鼠标运杆', () => {
     expect(shoot(140)).toBeGreaterThan(shoot(45))
     expect(shoot(45, true)).toBe(shoot(45))
   })
-  it('横屏、竖屏、鼠标等比例拉杆与前推产生相同力度', () => {
+  it('横屏、竖屏和鼠标可归一到相同行程', () => {
     const results = [
       [390, true],
       [844, true],
@@ -91,11 +91,23 @@ describe('鼠标运杆', () => {
       const scale = dragScale(Number(h), Boolean(touch))
       const pixels = (0.8 * MAX_DRAG) / scale
       expect(pixels).toBeLessThan(Number(h) * 0.25)
-      const cue = new MouseStroke()
-      cue.update(pixels * scale, 20)
-      return cue.update(0, 200).power
+      return Math.round(pixels * scale)
     })
     expect(new Set(results).size).toBe(1)
+  })
+  it('触屏轻滑即使末帧很快也不会变大力，长拉仍能满杆', () => {
+    function touch(height: number, fraction: number, ms: number) {
+      const stroke = new MouseStroke()
+      const scale = dragScale(height, true)
+      const draw = Math.round((MAX_DRAG * fraction) / scale)
+      stroke.update(draw * scale, 100, true)
+      return stroke.update(-3, 100 + ms, true).power
+    }
+    for (const height of [390, 844]) {
+      expect(touch(height, 0.2, 10)).toBeLessThan(25)
+      expect(touch(height, 0.6, 200)).toBeLessThan(touch(height, 0.6, 40))
+      expect(touch(height, 1, 100)).toBeGreaterThanOrEqual(99)
+    }
   })
   it('短暂停顿、重新回拉后丢弃早先的速度', () => {
     const cue = new MouseStroke()

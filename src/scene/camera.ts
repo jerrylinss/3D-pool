@@ -2,7 +2,7 @@ import * as T from 'three'
 import { R, type Point } from '../model'
 
 export const DEFAULT_PITCH = 24
-export const MIN_PITCH = 11
+export const MIN_PITCH = 9
 export const MAX_PITCH = 44
 const HOLD = 0.14
 const TRACK = 0.72

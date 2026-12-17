@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { clamp, R, type Point, type Mode } from '../model'
+import { clamp, R, type Point, type Table } from '../model'
 import { cuePosition, type CuePose } from '../cue'
 import type { Match } from '../game'
 import { trace, STEP } from '../physics'
@@ -21,7 +21,7 @@ export function controls() {
     delivering: false,
     power: 0,
     spin: { x: 0, z: 0 },
-    guide: 1,
+    guide: 0,
     quality: 1,
     dragging: false,
     swing: 'idle' as 'idle' | 'draw' | 'armed' | 'hit',
@@ -86,7 +86,7 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
   })
   const club = room()
   scene.add(ceiling, key, fill, light, stick, club)
-  const surfaces = new Map<Mode, T.Group>()
+  const surfaces = new Map<Table, T.Group>()
   const shade = shadow()
   const spheres = Array.from({ length: 16 }, (_, id) => {
     const paint = new T.MeshPhysicalMaterial({
@@ -158,16 +158,16 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
     look = new T.Vector3(),
     up = new T.Vector3()
   const rig = new CameraRig()
-  let oldBalls: Match['balls'] | undefined, lastMode: Mode | undefined
+  let oldBalls: Match['balls'] | undefined, lastMode: Table | undefined
   function frame(dt: number, pose: CuePose | null) {
-    if (lastMode !== game.mode) {
-      lastMode = game.mode
+    if (lastMode !== game.table) {
+      lastMode = game.table
       if (!surfaces.has(lastMode)) {
         const t = table(lastMode)
         surfaces.set(lastMode, t)
         scene.add(t)
       }
-      surfaces.forEach((s, m) => (s.visible = m === game.mode))
+      surfaces.forEach((s, m) => (s.visible = m === game.table))
     }
     if (width !== canvas.clientWidth || height !== canvas.clientHeight || quality !== c.quality) {
       width = canvas.clientWidth
@@ -254,19 +254,24 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
     if (pose && stick.visible && c.guide) {
       const yaw = a - 0.018 * pose.spin.x,
         dir = { x: Math.sin(yaw), z: -Math.cos(yaw) }
-      const p = trace(b, dir, game.balls, game.mode)
+      const p = trace(b, dir, game.balls, game.table)
       line(0, b, p)
       ring.visible = true
       ring.position.set(p.x, R, p.z)
       if (p.id > 0) {
         const target = game.balls.find((o) => o.id === p.id)!
-        const next = trace(target, p.normal, game.balls, game.mode, p.id)
+        const next = trace(target, p.normal, game.balls, game.table, p.id)
         const len = Math.min(next.distance, c.guide === 2 ? 3 : 0.24)
         line(1, target, { x: target.x + len * p.normal.x, z: target.z + len * p.normal.z })
       } else if (p.id === -1 && c.guide === 2) {
         const n = p.normal,
           dot = 2 * (n.x * dir.x + n.z * dir.z)
-        const next = trace(p, { x: dir.x - dot * n.x, z: dir.z - dot * n.z }, game.balls, game.mode)
+        const next = trace(
+          p,
+          { x: dir.x - dot * n.x, z: dir.z - dot * n.z },
+          game.balls,
+          game.table,
+        )
         line(2, p, next)
       }
     }

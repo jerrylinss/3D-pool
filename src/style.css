@@ -159,31 +159,8 @@ footer > * {
 .mode svg {
   width: 15px;
 }
-.modes {
-  position: absolute;
-  top: 64px;
-  left: 180px;
-  padding: 8px;
-  border-radius: 16px;
-  min-width: 235px;
-}
-.modes button {
-  width: 100%;
-  justify-content: flex-start;
-  padding: 13px;
-  border-radius: 10px;
-  gap: 12px;
-}
-.modes button:hover,
 .dialog button:not(.gold):hover {
   background: #ffffff14;
-}
-.modes small {
-  color: #cac6be;
-}
-.modes button svg {
-  color: var(--gold);
-  width: 16px;
 }
 .score,
 .tips {
@@ -617,9 +594,6 @@ select {
   .brand i {
     display: none;
   }
-  .modes {
-    left: 0;
-  }
   .tips span:first-of-type:not(.locked) {
     display: none;
   }
@@ -724,9 +698,6 @@ select {
   .mode {
     font-size: 13px;
   }
-  .modes {
-    z-index: 5;
-  }
   .power {
     width: 106px;
   }
@@ -793,13 +764,6 @@ select {
 }
 .touch .icon svg {
   width: 18px;
-}
-.touch .modes {
-  top: 49px;
-  left: 0;
-  z-index: 4;
-  max-height: calc(100dvh - 72px - var(--top));
-  overflow-y: auto;
 }
 .touch .status {
   top: calc(var(--top) + 51px);

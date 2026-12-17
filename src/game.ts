@@ -1,10 +1,38 @@
-import { X, Z, D, R, rack, ball, type Mode, type Point } from './model'
+import { X, Z, D, R, rack, ball, type GameMode, type Table, type Point } from './model'
 import { events, strike, step, type Sound } from './physics'
 
 export const group = (id: number) => (id === 8 ? 0 : id > 8 ? 2 : 1)
 export const player = (p: number) => '玩家' + (p ? '二' : '一')
+export type Difficulty = 'easy' | 'normal' | 'hard'
+export const defaultChase = { count: 9, big: 10, small: 7, normal: 4, foul: 1 }
+export type Chase = typeof defaultChase
+export type Setup = {
+  mode: GameMode
+  opponent: 'local' | 'bot' | 'practice'
+  difficulty: Difficulty
+  chase: Chase
+  wide: boolean
+}
+
+export function breakRails(count: number) {
+  return count === 9 ? 4 : Math.ceil(count / 3)
+}
+
 export class Match {
-  mode: Mode = 8
+  mode: GameMode = 8
+  wide = false
+  chase = { ...defaultChase }
+  run: 'break' | 'one' | 'other' = 'break'
+  bot: Difficulty | null = null
+  get table(): Table {
+    return this.mode === 9 ? 9 : this.wide ? 'wide' : 8
+  }
+  get computerTurn() {
+    return !!this.bot && this.turn === 1 && this.winner < 0
+  }
+  get rotation() {
+    return this.mode !== 8
+  }
   practice = false
   score = [0, 0]
   turn = 0
@@ -22,7 +50,7 @@ export class Match {
   balls = rack(8)
   shot = events()
   targets: number[] = []
-  reset(mode: Mode, practice: boolean, next = false) {
+  reset(mode: GameMode, practice: boolean, next = false) {
     const score = next ? this.score : [0, 0],
       turn = next ? 1 - this.breaker : 0
     Object.assign(this, new Match(), {
@@ -31,7 +59,10 @@ export class Match {
       score,
       turn,
       breaker: turn,
-      balls: rack(mode),
+      wide: this.wide,
+      chase: { ...this.chase },
+      bot: practice ? null : this.bot,
+      balls: rack(mode, this.chase.count),
     })
   }
   legal(p = this.turn) {
@@ -40,7 +71,7 @@ export class Match {
       .map((b) => b.id)
       .sort((a, b) => a - b)
     if (this.practice || this.push) return left
-    if (this.mode === 9) return left.slice(0, 1)
+    if (this.rotation) return left.slice(0, 1)
     if (this.opening) return left
     const own = left.filter((n) => n !== 8 && (!this.groups[p] || group(n) === this.groups[p]))
     return own.length ? own : [8]
@@ -54,7 +85,7 @@ export class Match {
     strike(this.balls[0], angle, power, spin.x, spin.z, lift)
   }
   advance(hit: Sound) {
-    if (this.moving && !step(this.balls, this.mode, this.shot, hit)) {
+    if (this.moving && !step(this.balls, this.table, this.shot, hit)) {
       this.moving = false
       this.resolve()
     }
@@ -84,11 +115,36 @@ export class Match {
         }
       }
   }
-  win(p: number, why: string) {
+  win(p: number, why: string, points = 1) {
     this.winner = p
-    this.score[p]++
+    this.score[p] += points
     this.message = why
   }
+  // Track the start of each uninterrupted visit, not just the last shot.
+  private resolveChase(open: boolean, made: number[], foul: string) {
+    const p = this.turn,
+      other = 1 - p,
+      rules = this.chase
+    if (foul) {
+      if (made.includes(9)) this.respot(9)
+      const third = ++this.fouls[p] === 3
+      const penalty = rules.foul * (third ? 2 : 1)
+      if (third) return this.win(other, '本局累计三次犯规 · +' + penalty + ' 分', penalty)
+      this.score[other] += penalty
+      this.hand = 'any'
+      this.message = foul + ' · 对手 +' + penalty + ' 分'
+    } else if (made.includes(9)) {
+      const finishedInOrder = this.targets[0] === 9
+      const big = this.run === 'break' && finishedInOrder
+      const small = this.run === 'break' || (this.run === 'one' && finishedInOrder)
+      const points = big ? rules.big : small ? rules.small : rules.normal
+      const kind = big ? '大金' : small ? (open ? '小金 · 开球进九' : '小金') : '普胜'
+      return this.win(p, kind + ' · +' + points + ' 分', points)
+    } else if (made.length) return
+    this.turn = other
+    this.run = this.balls.some((b) => b.id === 1 && !b.down) ? 'one' : 'other'
+  }
+
   resolve() {
     const { first, rails, pots, hitRail, cross } = this.shot
     const p = this.turn,
@@ -103,11 +159,13 @@ export class Match {
       if (this.balls.slice(1).every((b) => b.down)) this.win(0, '清台完成')
       return
     }
-    const weak = open && !made.length && rails.size < 4
+    const chase = this.mode === 'chase'
+    const minimum = chase ? breakRails(this.chase.count) : 4
+    const weak = open && !made.length && rails.size < minimum
     const foul = scratch
       ? '母球落袋'
       : weak
-        ? '开球未进球且不足四颗球碰库'
+        ? '开球未进球且不足' + (minimum === 4 ? '四' : minimum) + '颗球碰库'
         : this.push
           ? ''
           : !first
@@ -117,6 +175,7 @@ export class Match {
               : !hitRail && !made.length
                 ? '碰球后未进球或碰库'
                 : ''
+    if (chase) return this.resolveChase(open, made, foul)
     if (nine && made.includes(9)) {
       if (foul || this.push) this.respot(9)
       else return this.win(p, '合法打进 9 号球')

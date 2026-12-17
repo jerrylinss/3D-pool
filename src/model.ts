@@ -1,4 +1,6 @@
 export type Mode = 8 | 9
+export type GameMode = Mode | 'chase'
+export type Table = Mode | 'wide'
 export type Point = { x: number; z: number }
 export const X = 0.635,
   Z = 1.27,
@@ -7,15 +9,16 @@ export const X = 0.635,
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
 export const spec = {
   8: { corner: 0.085, side: 0.085, height: 0.042, rail: 0.145, end: 0.145 },
+  wide: { corner: 0.09, side: 0.09, height: 0.042, rail: 0.145, end: 0.145 },
   9: { corner: 0.115, side: 0.127, height: 0.0375, rail: 0.195, end: 0.17 },
 }
 export type Pocket = Point & { r: number; capture: number }
 export const backing = 0.048
 // Q8 Pro specifies the opening, but not the templates for the two jaw radii.
 // Construct tangent arcs and straight throats in the local rail frame (metres).
-function roundedJaws() {
-  const r = spec[8].corner / 2,
-    s = spec[8].side / 2
+function roundedJaws(t: (typeof spec)[8]) {
+  const r = t.corner / 2,
+    s = t.side / 2
   const sideRadius = 0.025,
     cornerRadius = 0.035
   const side: Point[] = [{ x: backing, z: s }]
@@ -47,10 +50,10 @@ function straightJaws() {
     ],
   }
 }
-export function geometry(mode: Mode) {
-  const rounded = mode === 8,
+export function geometry(mode: Table) {
+  const rounded = mode !== 9,
     t = spec[mode]
-  const { side, corner } = rounded ? roundedJaws() : straightJaws()
+  const { side, corner } = rounded ? roundedJaws(t) : straightJaws()
   const pockets: Pocket[] = []
   const rails: Point[][] = []
   const cornerR = t.corner / 2 + (rounded ? 0 : 0.009),
@@ -84,19 +87,32 @@ export const ball = (id: number, x: number, z: number) => ({
   down: 0,
 })
 export type Ball = ReturnType<typeof ball>
-export function rack(mode: Mode) {
+// Half-ball offsets keep the abbreviated racks in contact, including the
+// asymmetric last row of the five- and seven-ball layouts.
+const chaseRows: Record<number, number[][]> = {
+  4: [[1], [3, 9], [2]],
+  5: [[1], [3, 4], [2, 9]],
+  6: [[1], [3, 4], [5, 9, 2]],
+  7: [[1], [3, 4], [5, 9, 6], [2]],
+  8: [[1], [3, 4], [5, 9, 6], [7, 2]],
+  9: [[1], [3, 4], [5, 9, 6], [7, 8], [2]],
+}
+export function rack(mode: GameMode, count = 9) {
   const balls = [ball(0, 0, X + 0.002)]
   const rows =
-    mode === 8
-      ? [[1], [10, 3], [6, 8, 13], [11, 5, 14, 2], [7, 12, 4, 15, 9]]
-      : [[1], [2, 7], [6, 9, 3], [5, 4], [8]]
+    mode === 'chase'
+      ? chaseRows[count]
+      : mode === 8
+        ? [[1], [10, 3], [6, 8, 13], [11, 5, 14, 2], [7, 12, 4, 15, 9]]
+        : [[1], [2, 7], [6, 9, 3], [5, 4], [8]]
   rows.forEach((row, i) =>
     row.forEach((id, k) =>
       balls.push(
         ball(
           id,
-          (k - (row.length - 1) / 2) * D,
-          -X - (i - (mode === 9 ? 2 : 0)) * D * Math.sqrt(0.75),
+          (k - (row.length - 1) / 2 + (mode === 'chase' && (row.length + i) % 2 === 0 ? -0.5 : 0)) *
+            D,
+          -X - (i - (mode === 9 || (mode === 'chase' && count >= 5) ? 2 : 0)) * D * Math.sqrt(0.75),
         ),
       ),
     ),

@@ -1,4 +1,4 @@
-import { geometry, spec, R, clamp, type Mode, type Point, type Ball } from './model'
+import { geometry, spec, R, clamp, type Table, type Point, type Ball } from './model'
 import { DRAW_LENGTH, REST_GAP } from './stroke'
 
 // Rendering and the swept clearance envelope share the same dimensions.
@@ -21,11 +21,11 @@ const minReach = R * Math.cos((30 + maxLift) * rad)
 
 // Close the rubber chains around the back of each pocket. This leaves the
 // throat open but includes the leather and wooden frame behind it.
-function boundaries(mode: Mode) {
+function boundaries(mode: Table) {
   const { rails, pockets } = geometry(mode)
   for (const p of pockets) {
     const angle = Math.atan2(Math.sign(p.z), Math.sign(p.x))
-    const sweep = p.z === 0 ? Math.PI / 2 : mode === 8 ? Math.PI / 2 : 1.82
+    const sweep = p.z === 0 ? Math.PI / 2 : mode !== 9 ? Math.PI / 2 : 1.82
     rails.push(
       Array.from({ length: 25 }, (_, i) => {
         const a = angle + sweep * (i / 12 - 1)
@@ -43,11 +43,11 @@ function boundaries(mode: Mode) {
     }),
   )
 }
-const edges = { 8: boundaries(8), 9: boundaries(9) }
+const edges = { 8: boundaries(8), 9: boundaries(9), wide: boundaries('wide') }
 
 // Sweep a widening disk along the shaft. Test the line faces and round
 // end caps analytically, including glancing contact with a pocket jaw.
-export function railDistance(mode: Mode, origin: Point, back: Point) {
+export function railDistance(mode: Table, origin: Point, back: Point) {
   let nearest = maxReach
   const cap = (x: number, z: number) => {
     const c = x * x + z * z - tipRadius * tipRadius
@@ -78,7 +78,7 @@ export function railDistance(mode: Mode, origin: Point, back: Point) {
 }
 
 export function resolveCue(
-  mode: Mode,
+  mode: Table,
   white: Point,
   angle: number,
   requested: Point,
@@ -101,7 +101,7 @@ export function resolveCue(
     const radius = R + Math.min(0.017, tipRadius + taper * (along + R + 0.017)) + 0.0005
     return [{ id: b.id, along, across, radius }]
   })
-  const height = spec[mode].height + (mode === 8 ? 0.0015 : 0.003)
+  const height = spec[mode].height + (mode !== 9 ? 0.0015 : 0.003)
   const distanceFor = (side: number) =>
     Math.max(
       minReach,
