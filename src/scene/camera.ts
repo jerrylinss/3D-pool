@@ -1,6 +1,9 @@
 import * as T from 'three'
+import { R, type Point } from '../model'
 
-export const DEFAULT_PITCH = 28
+export const DEFAULT_PITCH = 24
+export const MIN_PITCH = 11
+export const MAX_PITCH = 44
 const HOLD = 0.14
 const TRACK = 0.72
 const RETURN = 0.48
@@ -47,7 +50,7 @@ export class CameraRig {
       camera.quaternion.slerpQuaternions(this.fromRotation, this.desired, t)
       camera.fov = T.MathUtils.lerp(this.fromFov, fov, t)
       if (t === 1) this.elapsed = Infinity
-    } else if (mode === 'aim' || first) {
+    } else if (mode !== 'follow' || first) {
       // The rendered aim must match the input exactly. No residual easing
       // can leak from a drag into the next locked stroke.
       camera.position.copy(eye)
@@ -63,9 +66,29 @@ export class CameraRig {
   }
 }
 
-export function aimLens(pitch: number) {
-  const rise = Math.max(0, pitch - DEFAULT_PITCH)
-  // Bring the balls closer at normal eye level. Back off gradually on
-  // steep views so the far end stays clear of the score strip.
-  return { distance: 1.49 + rise * 0.018, fov: 31 + rise * 0.42, offset: 6.45 + rise * 0.15 }
+// The radius, field of view and on-screen cue-ball anchor are independent
+// of both rotations. The wheel is the only input that changes magnification.
+export const aimLens = { distance: 1.38, fov: 28, offset: 6.65 }
+
+export function aimPose(
+  white: Point,
+  angle: number,
+  pitchDegrees: number,
+  zoom: number,
+  narrow: number,
+  eye: T.Vector3,
+  look: T.Vector3,
+) {
+  const pitch = T.MathUtils.degToRad(pitchDegrees)
+  const radius = Math.min(
+    aimLens.distance * zoom * Math.sqrt(narrow),
+    3.45 - Math.abs(white.x),
+    3.19 - Math.abs(white.z),
+  )
+  const d = radius * Math.cos(pitch)
+  const fx = Math.sin(angle),
+    fz = -Math.cos(angle)
+  eye.set(white.x - d * fx, R + radius * Math.sin(pitch), white.z - d * fz)
+  const tilt = pitch - T.MathUtils.degToRad(aimLens.offset)
+  look.set(eye.x + Math.cos(tilt) * fx, eye.y - Math.sin(tilt), eye.z + Math.cos(tilt) * fz)
 }

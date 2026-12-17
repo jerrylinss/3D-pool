@@ -1,16 +1,45 @@
 import { describe, expect, it } from 'vitest'
-import { aimDrag, MouseStroke, DRAW_LENGTH, REST_GAP } from '../src/stroke'
+import {
+  aimDrag,
+  PanFilter,
+  MouseStroke,
+  DRAW_LENGTH,
+  REST_GAP,
+  dragScale,
+  MAX_DRAG,
+} from '../src/stroke'
 
 describe('鼠标运杆', () => {
   it('普通拖动同时调整水平和俯仰，精调和俯仰边界有效', () => {
     const a = aimDrag(0, 28, 12, -20, 1, false)
     expect(a.angle).toBeCloseTo(0.036)
-    expect(a.pitch).toBeCloseTo(31.4)
+    expect(a.pitch).toBeCloseTo(30.1)
     const fine = aimDrag(0, 28, 12, -20, 1, true)
     expect(fine.angle).toBeLessThan(a.angle)
     expect(fine.pitch).toBeLessThan(a.pitch)
-    expect(aimDrag(0, 28, 0, 500, 1, false).pitch).toBe(7)
-    expect(aimDrag(0, 28, 0, -500, 1, false).pitch).toBe(74)
+    expect(aimDrag(0, 28, 0, 500, 1, false).pitch).toBe(11)
+    expect(aimDrag(0, 28, 0, -500, 1, false).pitch).toBe(44)
+  })
+  it('向左横扫一圈时过滤轻微上下漂移，转为竖向拖动立刻恢复俯仰', () => {
+    const pan = new PanFilter()
+    let state = { angle: 0, pitch: 24 }
+    for (let swipe = 0; swipe < 3; swipe++) {
+      pan.reset()
+      const dx = (-2 * Math.PI) / (0.003 * 300)
+      for (let i = 0; i < 100; i++) {
+        state = aimDrag(
+          state.angle,
+          state.pitch,
+          dx,
+          pan.filter(dx, i % 9 === 0 ? -1 : 0),
+          1,
+          false,
+        )
+      }
+    }
+    expect(state.angle).toBeCloseTo(-2 * Math.PI, 8)
+    expect(state.pitch).toBe(24)
+    expect(pan.filter(0, -12)).toBe(-12)
   })
   it('允许试运杆，在回到起点时只击一次', () => {
     const cue = new MouseStroke()
@@ -39,6 +68,34 @@ describe('鼠标运杆', () => {
     expect(shot(450, 32)).toBeLessThan(shot(170, 32))
     expect(shot(170, 32)).toBe(shot(170, 6))
     expect(shot(50, 5)).toBe(100)
+  })
+  it('同速长拉比短拉更有力，试运杆只取最后一次后拉', () => {
+    function shoot(distance: number, feint = false) {
+      const cue = new MouseStroke()
+      if (feint) {
+        cue.update(170, 200)
+        cue.update(16, 300)
+      }
+      cue.update(distance, 500)
+      return cue.update(0, 500 + distance).power
+    }
+    expect(shoot(140)).toBeGreaterThan(shoot(45))
+    expect(shoot(45, true)).toBe(shoot(45))
+  })
+  it('横屏、竖屏、鼠标等比例拉杆与前推产生相同力度', () => {
+    const results = [
+      [390, true],
+      [844, true],
+      [768, false],
+    ].map(([h, touch]) => {
+      const scale = dragScale(Number(h), Boolean(touch))
+      const pixels = (0.8 * MAX_DRAG) / scale
+      expect(pixels).toBeLessThan(Number(h) * 0.25)
+      const cue = new MouseStroke()
+      cue.update(pixels * scale, 20)
+      return cue.update(0, 200).power
+    })
+    expect(new Set(results).size).toBe(1)
   })
   it('短暂停顿、重新回拉后丢弃早先的速度', () => {
     const cue = new MouseStroke()

@@ -56,6 +56,22 @@ try {
   await p.mouse.click(435, 395)
   await p.waitForSelector('canvas:not(.place)')
   await inspect('place')
+  // Place the cue ball just inside the head rail and request low spin.
+  await click('.status button')
+  await p.waitForSelector('canvas.place')
+  await p.waitForTimeout(650)
+  await p.mouse.click(300, 384)
+  await p.waitForSelector('.clearance')
+  await p.locator('.dial').click({ position: { x: 47, y: 78 } })
+  await p.waitForSelector('.dial .requested')
+  assert.match(await p.locator('.english').innerText(), /高杆/)
+  await inspect('rail-contact')
+  await p.mouse.move(780, 400)
+  await p.mouse.down()
+  await p.mouse.move(190, 408, { steps: 15 })
+  await p.mouse.up()
+  await p.waitForSelector('.clearance', { state: 'hidden' })
+  assert.match(await p.locator('.english').innerText(), /低杆/)
   await click('.mode')
   await click('.modes button:nth-child(4)')
   await p.waitForSelector('.training')
@@ -80,6 +96,18 @@ try {
   // Keep a crop of the target and aim line, away from the moving shaft.
   const aimCrop = async () => p.screenshot({ clip: { x: 580, y: 177, width: 206, height: 288 } })
   const fixed = await aimCrop()
+  // Rotate left one turn in three passes, then return. Slight drift on the
+  // mouse pad must not build up as extra pitch on either pass.
+  for (const dir of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      await p.mouse.move(683 - dir * 350, 380)
+      await p.mouse.down()
+      await p.mouse.move(683 + dir * 350, 388, { steps: 10 })
+      await p.mouse.up()
+    }
+  }
+  await p.waitForTimeout(350)
+  assert.ok(fixed.equals(await aimCrop()), 'horizontal sweeps changed elevation')
   // Vertical travel without Space only changes the view, including a
   // full draw-and-return gesture. It cannot dispatch a shot.
   await p.mouse.move(660, 420)
@@ -92,6 +120,7 @@ try {
   await p.mouse.up()
   await p.waitForTimeout(350)
   assert.ok(await p.locator('footer').isVisible())
+  const beforeLock = await aimCrop()
   await p.keyboard.press('Space')
   await p.waitForSelector('.lock-notice', { state: 'hidden' })
   await p.keyboard.down('Space')
@@ -102,7 +131,7 @@ try {
   await p.keyboard.down('KeyD')
   await p.waitForTimeout(450)
   await p.keyboard.up('KeyD')
-  assert.ok(fixed.equals(await aimCrop()), 'draw moved aim line')
+  assert.ok(beforeLock.equals(await aimCrop()), 'draw moved aim line')
   await p.keyboard.up('Space')
   await p.mouse.up()
   await p.waitForSelector('.lock-notice', { state: 'hidden' })

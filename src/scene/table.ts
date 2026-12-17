@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { cueSections, cueBands, bandRadius } from '../cue'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { X, Z, geometry, spec, backing, type Pocket, type Mode } from '../model'
 import { canvas, cloth, timber } from './materials'
@@ -343,12 +344,8 @@ export function cue() {
     mesh(g, new T.CylinderGeometry(r2, r, end - start, 32), m, 0, 0, (start + end) / 2).rotation.x =
       Math.PI / 2
   }
-  piece(0, 0.005, 0.0054, 0.006, mat(0x276e85))
-  piece(0.005, 0.009, 0.006, 0.006, black)
-  piece(0.009, 0.034, 0.006, 0.0062, ivory)
-  piece(0.034, 0.72, 0.0062, 0.011, shaft)
-  piece(0.72, 1.46, 0.011, 0.016, black)
-  for (const p of [0.722, 0.74, 0.89, 0.905, 1.38, 1.43])
-    piece(p, p + 0.005, 0.0115 + p * 0.0035, 0.0115 + p * 0.0035, gold)
+  const finishes = [mat(0x276e85), black, ivory, shaft, black]
+  cueSections.forEach(([start, end, r, r2], i) => piece(start, end, r, r2, finishes[i]))
+  for (const p of cueBands) piece(p, p + 0.005, bandRadius(p), bandRadius(p), gold)
   return g
 }

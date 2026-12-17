@@ -1,9 +1,18 @@
-import { reactive, ref, shallowReactive, onMounted, onUnmounted, watch } from 'vue'
-import { DRAW_LENGTH, REST_GAP, aimDrag, MouseStroke, type StrokeMode } from './stroke'
+import { resolveCue } from './cue'
+import { computed, reactive, ref, shallowReactive, onMounted, onUnmounted, watch } from 'vue'
+import {
+  DRAW_LENGTH,
+  REST_GAP,
+  dragScale,
+  aimDrag,
+  PanFilter,
+  MouseStroke,
+  type StrokeMode,
+} from './stroke'
 import { defineStore } from 'pinia'
 import { Match } from './game'
 import { controls, createView } from './scene/view'
-import { DEFAULT_PITCH } from './scene/camera'
+import { DEFAULT_PITCH, MIN_PITCH, MAX_PITCH } from './scene/camera'
 import { clamp, type Mode } from './model'
 import { STEP, type Sound } from './physics'
 
@@ -58,6 +67,8 @@ export const usePlay = defineStore('play', () => {
     full = ref(false),
     error = ref('')
   const strokeMode = ref<StrokeMode>('swing')
+  const touch = ref(window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0)
+  const precise = ref(false)
   const storageKey = 'real-pool.stroke-mode'
   try {
     if (localStorage.getItem(storageKey) === 'release') strokeMode.value = 'release'
@@ -71,26 +82,47 @@ export const usePlay = defineStore('play', () => {
       /* keep this session's setting */
     }
   })
-  return { game, c, panel, audio, volume, sense, full, error, strokeMode }
+  return { game, c, panel, audio, volume, sense, full, error, strokeMode, touch, precise }
 })
 
 export function useControls() {
   const store = usePlay(),
     { game, c } = store
   const canvas = ref<HTMLCanvasElement>()
+  // Keep the requested settings intact, so turning away from a rail restores
+  // the original stroke. Rendering, aim guide and actual shot share this pose.
+  const pose = computed(() =>
+    game.moving || game.hand || game.winner >= 0
+      ? null
+      : resolveCue(game.mode, game.balls[0], c.angle, c.spin, c.lift, game.balls),
+  )
   const fx = sound(),
     keys = new Set<string>()
   let view: ReturnType<typeof createView> | undefined,
     raf = 0,
+    releaseDraw = 0,
     shotDelay = 0
   let x = 0,
     y = 0,
     startY = 0,
+    startX = 0,
+    pullAxis: { x: number; y: number } | null = null,
     pointer = -1,
     drag: '' | 'aim' | 'power' | 'orbit' | 'spin' | 'right' | 'pitch' = '',
     stroke = new MouseStroke(),
     dirty = true,
     settle = 1
+  const pan = new PanFilter()
+  const fingers = new Map<number, { x: number; y: number }>()
+  let pinchDistance = 0,
+    pinchZoom = 1,
+    scale = 1
+  let pullStart = 0,
+    lastDistance = 0
+  function spread() {
+    const [a, b] = [...fingers.values()]
+    return Math.max(8, Math.hypot(a.x - b.x, a.y - b.y))
+  }
   const abort = new AbortController()
   const hit: Sound = (kind, v, x, z) => {
     if (store.audio) fx.hit(kind, v, x, z, store.volume)
@@ -99,6 +131,7 @@ export function useControls() {
     !store.panel && !game.moving && !game.hand && !game.choice && game.winner < 0 && !shotDelay
   function reset(mode: Mode = game.mode, practice = game.practice, next = false) {
     cancel()
+    store.precise = false
     game.reset(mode, practice, next)
     Object.assign(c, controls(), { guide: c.guide, quality: c.quality })
     shotDelay = 0
@@ -120,6 +153,8 @@ export function useControls() {
   }
   function cancel() {
     keys.clear()
+    fingers.clear()
+    pinchDistance = 0
     stopPointer()
     c.locked = false
     if (!game.moving && !shotDelay) clearDraw()
@@ -134,6 +169,8 @@ export function useControls() {
       // The pointer may already be held down. Discard the aiming travel.
       drag = 'power'
       startY = y
+      startX = x
+      pullAxis = null
     }
     if (store.audio) fx.unlock()
   }
@@ -160,7 +197,9 @@ export function useControls() {
     c.swing = 'hit'
     c.orbit = c.angle
     c.moveZ = 0
-    game.start(c.angle, power / 100, c.spin, (c.lift * Math.PI) / 180)
+    const actual = pose.value
+    if (!actual) return
+    game.start(c.angle, power / 100, actual.spin, (actual.lift * Math.PI) / 180)
     hit('cue', power / 11, game.balls[0].x, game.balls[0].z)
   }
   function spin(e: PointerEvent) {
@@ -176,6 +215,26 @@ export function useControls() {
     c.spin = { x: x * k, z: z * k }
   }
   function down(e: PointerEvent) {
+    if (e.pointerType === 'touch') {
+      store.touch = true
+      if (!store.panel && !game.hand && !game.choice && game.winner < 0 && !shotDelay) {
+        fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+        if (fingers.size > 1) {
+          // Pinching always aborts a pending stroke. The remaining finger
+          // must be lifted before starting a new gesture.
+          if (c.locked) {
+            clearDraw()
+            c.locked = false
+          }
+          drag = ''
+          pointer = -1
+          canvas.value!.setPointerCapture(e.pointerId)
+          pinchDistance = spread()
+          pinchZoom = c.zoom
+          return
+        }
+      }
+    }
     if (pointer !== -1 || !e.isPrimary || ![0, 2].includes(e.button)) return
     if (store.panel) {
       store.panel = ''
@@ -191,8 +250,13 @@ export function useControls() {
     }
     if (!ready() && !(game.moving && e.button === 0)) return
     if (c.locked && e.button !== 0) return
-    x = e.clientX
+    pan.reset()
+    scale = dragScale(canvas.value!.clientHeight, e.pointerType === 'touch')
+    pullStart = e.timeStamp
+    lastDistance = 0
+    startX = x = e.clientX
     startY = y = e.clientY
+    pullAxis = null
     pointer = e.pointerId
     if (e.button === 2) drag = 'right'
     else if (game.moving || c.view === 'orbit') drag = 'orbit'
@@ -201,6 +265,12 @@ export function useControls() {
     canvas.value!.setPointerCapture(pointer)
   }
   function move(e: PointerEvent) {
+    if (fingers.has(e.pointerId) && pinchDistance) {
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (fingers.size === 2 && !store.panel && !game.hand && c.view !== 'top')
+        c.zoom = clamp((pinchZoom * pinchDistance) / spread(), 0.55, 1.55)
+      return
+    }
     if (pointer !== e.pointerId || (!ready() && !(game.moving && drag === 'orbit'))) return
     const dx = e.clientX - x
     let dy = e.clientY - y
@@ -212,18 +282,28 @@ export function useControls() {
       dy = y - startY
     }
     if (drag === 'pitch') {
-      c.pitch = clamp(c.pitch - dy * 0.17 * store.sense, 7, 74)
+      c.pitch = clamp(c.pitch - dy * 0.105 * store.sense, MIN_PITCH, MAX_PITCH)
     } else if (drag === 'orbit') {
       c.orbit += dx * 0.006
-      c.height = clamp(c.height + dy * 0.004, 0.36, 1.55)
+      c.height = clamp(c.height + pan.filter(dx, dy) * 0.003, 0.48, 1.4)
     } else if (drag === 'spin') {
       const sx = c.spin.x + dx * 0.015,
         sz = c.spin.z - dy * 0.015,
         k = Math.max(1, Math.hypot(sx, sz))
       c.spin = { x: sx / k, z: sz / k }
     } else {
-      const distance = y - startY
       if (drag === 'power' && c.locked) {
+        const horizontal = x - startX,
+          vertical = y - startY
+        if (!pullAxis) {
+          if (Math.hypot(horizontal, vertical) < 4) return
+          // In the overhead view a phone user can drag along the visible
+          // shaft, even when the cue points sideways. Keep down-pull too.
+          const along = view!.strokeAxis()
+          const projection = horizontal * along.x + vertical * along.y
+          pullAxis = c.view === 'top' && projection > Math.max(vertical, 0) ? along : { x: 0, y: 1 }
+        }
+        const distance = (horizontal * pullAxis.x + vertical * pullAxis.y) * scale
         if (!c.dragging && distance < 3) return
         c.dragging = true
         if (store.strokeMode === 'swing') {
@@ -236,22 +316,44 @@ export function useControls() {
             strikeNow(sample.power)
           }
         } else {
-          c.power = clamp(Math.round((distance - 8) * 0.61), 0, 100)
-          c.back = (DRAW_LENGTH * c.power) / 100
+          if (distance !== lastDistance) {
+            if (distance < lastDistance) pullStart = e.timeStamp
+            const speed = distance / Math.max(8, e.timeStamp - pullStart)
+            const reach = clamp((distance - 8) / 166, 0, 1)
+            c.power = clamp(
+              Math.round(100 * reach * (0.65 + 0.35 * clamp(speed / 1.1, 0, 1))),
+              0,
+              100,
+            )
+            c.back = DRAW_LENGTH * reach
+            lastDistance = distance
+          }
         }
       } else if (c.view === 'top') {
         const pos = view?.pick(x, y),
           b = game.balls[0]
         if (pos) c.angle = Math.atan2(pos.x - b.x, b.z - pos.z)
       } else if (drag === 'aim') {
-        Object.assign(c, aimDrag(c.angle, c.pitch, dx, dy, store.sense, e.shiftKey))
+        Object.assign(
+          c,
+          aimDrag(
+            c.angle,
+            c.pitch,
+            dx,
+            pan.filter(dx, dy),
+            store.sense * (e.pointerType === 'touch' ? 1.45 : 1),
+            e.shiftKey || store.precise,
+          ),
+        )
       }
     }
   }
   function up(e: PointerEvent) {
+    fingers.delete(e.pointerId)
+    if (!fingers.size) pinchDistance = 0
     if (pointer !== e.pointerId) return
-    // A fast stroke may end with a final position reported only on pointerup.
-    if (drag === 'power' && e.clientY !== y) move(e)
+    // Fast pans and strokes can report the final delta only on pointerup.
+    if (e.clientX !== x || e.clientY !== y) move(e)
     if (pointer !== e.pointerId) return
     if (drag === 'right') changeView(c.view === 'orbit' ? 'aim' : 'orbit')
     else if (drag === 'power') {
@@ -259,6 +361,7 @@ export function useControls() {
         c.delivering = true
         c.locked = false
         c.dragging = false
+        releaseDraw = c.back
         shotDelay = 0.19
       } else clearDraw()
     }
@@ -274,6 +377,14 @@ export function useControls() {
           Math.hypot(a.x - white.x, a.z - white.z) - Math.hypot(b.x - white.x, b.z - white.z),
       )[0]
     if (target) c.angle = Math.atan2(target.x - white.x, white.z - target.z)
+  }
+  function recenter() {
+    if (!ready() || c.locked) return
+    c.spin = { x: 0, z: 0 }
+    c.lift = 4
+    c.pitch = DEFAULT_PITCH
+    autoAim()
+    changeView('aim')
   }
   function key(e: KeyboardEvent) {
     if (e.type === 'keyup') {
@@ -296,13 +407,7 @@ export function useControls() {
     if (e.repeat || !ready() || pointer !== -1 || c.locked) return
     keys.add(e.code)
     if (e.code === 'KeyV') changeView(c.view === 'top' ? 'aim' : 'top')
-    if (e.code === 'KeyR') {
-      c.spin = { x: 0, z: 0 }
-      c.lift = 4
-      c.pitch = DEFAULT_PITCH
-      autoAim()
-      changeView('aim')
-    }
+    if (e.code === 'KeyR') recenter()
     if (e.code === 'KeyC') changeView(c.view === 'orbit' ? 'aim' : 'orbit')
   }
   function keyboard(dt: number) {
@@ -316,7 +421,8 @@ export function useControls() {
           dt *
           (diff('KeyD', 'KeyA') + diff('ArrowRight', 'ArrowLeft')) *
           (keys.has('ShiftLeft') ? 0.041 : 0.94)
-        if (c.view === 'aim') c.pitch = clamp(c.pitch + dt * diff('KeyW', 'KeyS') * 35, 7, 74)
+        if (c.view === 'aim')
+          c.pitch = clamp(c.pitch + dt * diff('KeyW', 'KeyS') * 28, MIN_PITCH, MAX_PITCH)
         c.lift = clamp(c.lift + 24 * dt * diff('KeyE', 'KeyQ'), 3, 18)
       }
     }
@@ -331,7 +437,7 @@ export function useControls() {
       keyboard(dt)
       if (shotDelay) {
         shotDelay = Math.max(0, shotDelay - dt)
-        c.back = (((DRAW_LENGTH * c.power) / 100 + REST_GAP) * shotDelay) / 0.19 - REST_GAP
+        c.back = ((releaseDraw + REST_GAP) * shotDelay) / 0.19 - REST_GAP
         if (!shotDelay) strikeNow(c.power)
       }
       if (game.moving) {
@@ -361,7 +467,7 @@ export function useControls() {
       dirty = false
     }
     if (settle > 0) {
-      view!.frame(dt)
+      view!.frame(dt, pose.value)
       settle -= dt
     }
     raf = requestAnimationFrame(frame)
@@ -386,6 +492,8 @@ export function useControls() {
     el.addEventListener('pointermove', move, opt)
     el.addEventListener('pointerup', up, opt)
     const lost = (e: PointerEvent) => {
+      fingers.delete(e.pointerId)
+      if (!fingers.size) pinchDistance = 0
       if (pointer === e.pointerId) cancel()
     }
     el.addEventListener('pointercancel', lost, opt)
@@ -401,7 +509,21 @@ export function useControls() {
     window.addEventListener('keydown', key, opt)
     window.addEventListener('keyup', key, opt)
     window.addEventListener('blur', cancel, opt)
-    window.addEventListener('resize', () => (dirty = true), opt)
+    window.addEventListener(
+      'resize',
+      () => {
+        if (fingers.size || c.dragging) cancel()
+        dirty = true
+      },
+      opt,
+    )
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden) cancel()
+      },
+      opt,
+    )
     document.addEventListener(
       'fullscreenchange',
       () => (store.full = !!document.fullscreenElement),
@@ -415,5 +537,5 @@ export function useControls() {
     view?.destroy()
     void fx.close()
   })
-  return { store, game, c, canvas, reset, toggleStroke, spin, changeView, cancel }
+  return { store, game, c, pose, canvas, reset, toggleStroke, spin, changeView, recenter, cancel }
 }

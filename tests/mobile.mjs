@@ -1,0 +1,102 @@
+import { chromium } from 'playwright-core'
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
+
+const browser = await chromium.launch({
+  channel: process.env.BROWSER_CHANNEL || 'chrome',
+  args: ['--enable-unsafe-swiftshader'],
+})
+try {
+  await mkdir('.qa', { recursive: true })
+  const p = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    deviceScaleFactor: 2,
+  })
+  const errors = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  p.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text())
+  })
+  p.setDefaultTimeout(12000)
+  const input = await p.context().newCDPSession(p)
+  const fingers = (type, ...points) =>
+    input.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+    })
+  const tap = (selector) => p.locator(selector).first().tap()
+  const shot = async (name) => {
+    await p.waitForTimeout(750)
+    await p.screenshot({ path: '.qa/mobile-' + name + '.jpg', quality: 92, scale: 'css' })
+  }
+  const layout = async () => {
+    for (const selector of ['.mode', '[title="游戏设置"]', '.score', '.dial', '.views', '.shot']) {
+      const b = await p.locator(selector).boundingBox()
+      const { width, height } = p.viewportSize()
+      assert.ok(
+        b && b.x >= 0 && b.y >= 0 && b.x + b.width <= width + 1 && b.y + b.height <= height + 1,
+        selector + ' outside screen',
+      )
+    }
+  }
+  await p.goto(process.argv[2] || pathToFileURL('Real-Pool.html').href)
+  await p.waitForSelector('main.touch footer')
+  await shot('portrait')
+  await layout()
+  await tap('.touch-tools button')
+  assert.equal(await p.locator('.touch-tools button').first().getAttribute('aria-pressed'), 'true')
+  await fingers('touchStart', [180, 460])
+  await fingers('touchMove', [230, 410])
+  await fingers('touchEnd')
+  assert.ok(await p.locator('footer').isVisible())
+  await tap('.touch-tools button:nth-child(2)')
+  await tap('.shot .gold')
+  await fingers('touchStart', [190, 430])
+  await fingers('touchMove', [192, 510])
+  await p.waitForSelector('.lock-notice')
+  assert.ok(Number(await p.locator('.meter').getAttribute('aria-valuenow')) > 0)
+  await fingers('touchStart', [192, 510], [190, 390])
+  await fingers('touchMove', [192, 550], [190, 350])
+  await fingers('touchEnd')
+  await p.waitForSelector('.lock-notice', { state: 'hidden' })
+  assert.ok(await p.locator('footer').isVisible(), 'pinch should cancel a pending stroke')
+  await tap('.touch-tools button:nth-child(2)')
+  await tap('.mode')
+  await tap('.modes button:nth-child(4)')
+  await p.waitForSelector('.training')
+  await tap('.shot button')
+  await fingers('touchStart', [195, 520])
+  await fingers('touchMove', [196, 642])
+  await shot('draw')
+  await fingers('touchMove', [195, 601])
+  await fingers('touchMove', [194, 550])
+  await fingers('touchMove', [196, 500])
+  await fingers('touchEnd')
+  await p.waitForSelector('footer', { state: 'hidden' })
+  await p.waitForSelector('footer', { timeout: 40000 })
+  await p.setViewportSize({ width: 844, height: 390 })
+  await tap('.mode')
+  await tap('.modes button:nth-child(2)')
+  await shot('landscape')
+  await layout()
+  await tap('[title="游戏设置"]')
+  await p.getByLabel('触控出杆方式').selectOption('release')
+  await tap('.dialog .close')
+  await tap('[title="俯视球桌"]')
+  await shot('overhead')
+  await tap('.shot .gold')
+  await fingers('touchStart', [300, 195])
+  await fingers('touchMove', [245, 195])
+  await p.waitForFunction(
+    () => Number(document.querySelector('.meter')?.getAttribute('aria-valuenow')) > 5,
+  )
+  await fingers('touchEnd')
+  await p.waitForSelector('footer', { state: 'hidden' })
+  assert.deepEqual(errors, [])
+  console.log('Touch checks passed:', await browser.version(), p.url())
+} finally {
+  await browser.close()
+}

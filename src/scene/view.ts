@@ -1,13 +1,13 @@
 import * as T from 'three'
 import { clamp, R, type Point, type Mode } from '../model'
-import { REST_GAP } from '../stroke'
+import { cuePosition, type CuePose } from '../cue'
 import type { Match } from '../game'
 import { trace, STEP } from '../physics'
 import { mesh, table, cue } from './table'
 import { room } from './room'
 import { shadow, sphereSkin, studio } from './materials'
 
-import { CameraRig, DEFAULT_PITCH, aimLens } from './camera'
+import { CameraRig, DEFAULT_PITCH, aimLens, aimPose } from './camera'
 export function controls() {
   return {
     angle: 0,
@@ -62,6 +62,28 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
   const light = new T.PointLight(0xfff6ed, 1.6, 2.55)
   light.position.y = 1.48
   const stick = cue()
+  // A raised butt can pass directly through the line of sight. Fade only
+  // the near part of the shaft without moving the player's eye or the tip.
+  const fadeDepth = { value: 0 }
+  stick.traverse((part) => {
+    if (!(part instanceof T.Mesh)) return
+    const material = part.material as T.MeshStandardMaterial
+    material.transparent = true
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.cueFadeDepth = fadeDepth
+      shader.fragmentShader =
+        'uniform float cueFadeDepth;\n' +
+        shader.fragmentShader.replace(
+          '#include <opaque_fragment>',
+          `if(cueFadeDepth>0.0){
+          float visible=smoothstep(cueFadeDepth*.72,cueFadeDepth,vViewPosition.z);
+          if(visible<.001)discard;
+          diffuseColor.a*=visible;
+        }
+        #include <opaque_fragment>`,
+        )
+    }
+  })
   const club = room()
   scene.add(ceiling, key, fill, light, stick, club)
   const surfaces = new Map<Mode, T.Group>()
@@ -119,7 +141,14 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
   const ray = new T.Raycaster(),
     plane = new T.Plane(new T.Vector3(0, 1, 0), -R)
   function pick(x: number, y: number) {
-    ray.setFromCamera(new T.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), camera)
+    const bounds = canvas.getBoundingClientRect()
+    ray.setFromCamera(
+      new T.Vector2(
+        ((x - bounds.left) / bounds.width) * 2 - 1,
+        1 - ((y - bounds.top) / bounds.height) * 2,
+      ),
+      camera,
+    )
     return ray.ray.intersectPlane(plane, new T.Vector3())
   }
   let width = 0,
@@ -130,7 +159,7 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
     up = new T.Vector3()
   const rig = new CameraRig()
   let oldBalls: Match['balls'] | undefined, lastMode: Mode | undefined
-  function frame(dt: number) {
+  function frame(dt: number, pose: CuePose | null) {
     if (lastMode !== game.mode) {
       lastMode = game.mode
       if (!surfaces.has(lastMode)) {
@@ -140,11 +169,15 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
       }
       surfaces.forEach((s, m) => (s.visible = m === game.mode))
     }
-    if (width !== innerWidth || height !== innerHeight || quality !== c.quality) {
-      width = innerWidth
-      height = innerHeight
+    if (width !== canvas.clientWidth || height !== canvas.clientHeight || quality !== c.quality) {
+      width = canvas.clientWidth
+      height = canvas.clientHeight
+      if (!width || !height) return
       quality = c.quality
-      renderer.setPixelRatio(Math.min(devicePixelRatio, [0.8, 1.45, 2][quality]))
+      const pixels = [900000, 2000000, 4000000][quality]
+      renderer.setPixelRatio(
+        Math.min(devicePixelRatio, [0.8, 1.45, 2][quality], Math.sqrt(pixels / (width * height))),
+      )
       renderer.setSize(width, height, false)
       camera.aspect = width / height
     }
@@ -166,17 +199,12 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
       sphere.position.set(b.x, R - 0.23 * b.down * b.down, b.z)
       under.position.set(b.x, 0.00045, b.z)
     }
-    const b = game.balls[0],
-      x = b.x,
-      z = b.z
-    const a = c.angle,
-      f = { x: Math.sin(a), z: -Math.cos(a) },
-      v = { x: -f.z, z: f.x }
+    const b = game.balls[0]
+    const a = c.angle
     const top = c.view === 'top' || !!game.hand
     const orbit = c.view === 'orbit' || game.moving
     const narrow = Math.max(1, 1.28 / camera.aspect)
-    const lens = aimLens(c.pitch)
-    const targetFov = top || orbit ? 48 : lens.fov
+    const targetFov = top || orbit ? 48 : aimLens.fov
     if (top) {
       const wide = camera.aspect > 1.15
       const dist = wide
@@ -190,18 +218,7 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
       eye.set(-Math.sin(angle) * d, clamp(1.35 * c.height, 0.38, 2.12), Math.cos(angle) * d)
       look.set(c.moveX * Math.cos(angle), 0, c.moveX * Math.sin(angle))
     } else {
-      // Orbit the eye around the cue ball in the vertical plane of the shot.
-      // A constant framing offset keeps the ball visible even at a low pitch.
-      const pitch = T.MathUtils.degToRad(c.pitch)
-      const radius = lens.distance * c.zoom * Math.sqrt(narrow)
-      const d = Math.min(
-        radius * Math.cos(pitch),
-        f.x === 0 ? Infinity : (3.45 + Math.sign(f.x) * x) / Math.abs(f.x),
-        f.z === 0 ? Infinity : (3.19 + Math.sign(f.z) * z) / Math.abs(f.z),
-      )
-      eye.set(x - d * f.x, R + d * Math.tan(pitch), z - d * f.z)
-      const tilt = pitch - T.MathUtils.degToRad(lens.offset)
-      look.set(eye.x + Math.cos(tilt) * f.x, eye.y - Math.sin(tilt), eye.z + Math.cos(tilt) * f.z)
+      aimPose(b, a, c.pitch, c.zoom, narrow, eye, look)
     }
     eye.x = clamp(eye.x, -3.45, 3.45)
     eye.z = clamp(eye.z, -3.19, 3.19)
@@ -220,29 +237,22 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
     club.children.forEach((o) => {
       if (o.name === 'lamp') o.visible = camera.position.y < 1.53
     })
-    stick.visible = !game.moving && !game.hand && game.winner < 0 && c.view !== 'orbit'
-    if (stick.visible) {
-      // Translate along the shaft, including its vertical component, so that
-      // the tip and butt stay on one line throughout a draw and return.
-      const lift = (c.lift * Math.PI) / 180
-      const lateral = c.spin.x * R * 0.5,
-        vertical = c.spin.z * R * 0.5
-      const gap =
-        Math.sqrt(R * R - lateral * lateral - vertical * vertical) +
-        (REST_GAP + c.back) * Math.cos(lift)
-      stick.position.set(
-        x - f.x * gap + v.x * lateral,
-        R + vertical + (REST_GAP + c.back) * Math.sin(lift),
-        z - f.z * gap + v.z * lateral,
-      )
+    stick.visible = !!pose && c.view !== 'orbit'
+    if (stick.visible && pose) {
+      const tip = cuePosition(pose, c.back)
+      stick.position.set(tip.x, tip.y, tip.z)
       stick.rotation.order = 'YXZ'
       stick.rotation.y = -a
-      stick.rotation.x = -lift
+      stick.rotation.x = (-pose.lift * Math.PI) / 180
+      fadeDepth.value = top
+        ? 0
+        : camera.position.distanceTo(stick.position) *
+          (1 - T.MathUtils.smoothstep(c.pitch - pose.lift, 1, 7))
     }
     guides.forEach((l) => (l.visible = false))
     ring.visible = false
-    if (stick.visible && c.guide) {
-      const yaw = a - 0.018 * c.spin.x,
+    if (pose && stick.visible && c.guide) {
+      const yaw = a - 0.018 * pose.spin.x,
         dir = { x: Math.sin(yaw), z: -Math.cos(yaw) }
       const p = trace(b, dir, game.balls, game.mode)
       line(0, b, p)
@@ -266,6 +276,14 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
     rotate,
     frame,
     pick,
+    strokeAxis() {
+      const tip = stick.position.clone().project(camera)
+      const butt = stick.localToWorld(new T.Vector3(0, 0, 1)).project(camera)
+      const x = (butt.x - tip.x) * width,
+        y = (tip.y - butt.y) * height
+      const len = Math.hypot(x, y) || 1
+      return { x: x / len, y: y / len }
+    },
     destroy() {
       dispose(scene)
       scene.environment?.dispose()

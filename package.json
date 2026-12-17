@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:browser": "npm run build && node tests/browser.mjs",
+    "test:mobile": "npm run build && node tests/mobile.mjs",
     "format": "prettier --write src tests scripts vite.config.ts index.html tsconfig.json"
   },
   "engines": {

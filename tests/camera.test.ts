@@ -1,14 +1,36 @@
 import { describe, expect, it } from 'vitest'
 import { PerspectiveCamera, Vector3 } from 'three'
-import { aimLens, CameraRig, DEFAULT_PITCH } from '../src/scene/camera'
-import { D, X, Z } from '../src/model'
+import { aimLens, aimPose, CameraRig, MIN_PITCH, MAX_PITCH } from '../src/scene/camera'
+import { R, D, X, Z } from '../src/model'
 
 describe('瞄准和击球镜头', () => {
-  it('保留九尺桌和球径，默认瞄准时母球视直径增大约三成', () => {
+  it('保留九尺桌和球径，默认瞄准时母球视直径再增大约两成', () => {
     expect([X * 2000, Z * 2000, D * 1000]).toEqual([1270, 2540, 57.15])
-    const lens = aimLens(DEFAULT_PITCH)
+    const lens = aimLens
     const size = (r: number, fov: number) => D / (2 * r * Math.tan((fov * Math.PI) / 360))
-    expect(size(lens.distance, lens.fov) / size(1.63, 36.5)).toBeCloseTo(1.3, 1)
+    expect(size(lens.distance, lens.fov) / size(1.49, 31)).toBeCloseTo(1.2, 1)
+  })
+  it('俯仰和整圈水平旋转不改变相机到母球的距离、投影坐标或球径', () => {
+    const camera = new PerspectiveCamera(aimLens.fov, 16 / 9)
+    const eye = new Vector3(),
+      look = new Vector3()
+    const b = new Vector3(X - R, R, Z - R)
+    for (const zoom of [0.55, 1, 1.55]) {
+      const radius = Math.min(aimLens.distance * zoom, 3.19 - b.z)
+      let base: Vector3 | undefined
+      for (const pitch of [MIN_PITCH, 22, 28, 36, MAX_PITCH]) {
+        for (let i = 0; i <= 64; i++) {
+          aimPose(b, (i * Math.PI) / 32, pitch, zoom, 1, eye, look)
+          camera.position.copy(eye)
+          camera.lookAt(look)
+          camera.updateMatrixWorld()
+          const screen = b.clone().project(camera)
+          base ??= screen
+          expect(eye.distanceTo(b)).toBeCloseTo(radius, 8)
+          expect(screen.distanceTo(base)).toBeLessThan(1e-8)
+        }
+      }
+    }
   })
   it('接触瞬间连同原来的视角和焦距一起保持，之后单向平滑过渡', () => {
     for (const fps of [30, 60, 120]) {

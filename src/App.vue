@@ -32,18 +32,26 @@ const {
   store: s,
   game: g,
   c,
+  pose,
   canvas,
   reset,
   toggleStroke,
   spin,
   changeView,
+  recenter,
   cancel,
 } = useControls()
+const canFullscreen = !!document.fullscreenEnabled
 const label = (m: Mode) => (m === 8 ? '中式八球' : '美式九球')
+const contactSpin = computed(() => pose.value?.spin ?? c.spin)
+const raisedPoint = computed(
+  () => Math.hypot(contactSpin.value.x - c.spin.x, contactSpin.value.z - c.spin.z) > 0.02,
+)
 const spinName = computed(
   () =>
-    (Math.abs(c.spin.x) > 0.14 ? (c.spin.x > 0 ? '右塞' : '左塞') : '') +
-      (Math.abs(c.spin.z) > 0.14 ? (c.spin.z > 0 ? '高杆' : '低杆') : '') || '中杆',
+    (Math.abs(contactSpin.value.x) > 0.14 ? (contactSpin.value.x > 0 ? '右塞' : '左塞') : '') +
+      (Math.abs(contactSpin.value.z) > 0.14 ? (contactSpin.value.z > 0 ? '高杆' : '低杆') : '') ||
+    '中杆',
 )
 const locked = computed(() => c.locked || c.delivering)
 const pull = computed(() => Math.round((Math.max(0, c.back) / DRAW_LENGTH) * 100))
@@ -68,10 +76,21 @@ function accept(pass: boolean) {
   g.message = ''
   g.hand = ''
 }
+const touchKeys = [
+  ['单指拖动', '旋转瞄准'],
+  ['双指捏合', '缩放瞄准或观察视角'],
+  ['轻点「微调」', '切换精细瞄准'],
+  ['轻点「运杆」', '锁定方向'],
+  ['后拉再推回起点', '按距离和速度击球'],
+  ['轻点「取消」', '返回瞄准'],
+  ['拖动左下母球', '调整打点'],
+  ['轻点「回正」', '重置视角和打点'],
+  ['设置中调节', '球杆仰角'],
+]
 const keys = [
   ['左键上下左右拖动', '旋转瞄准镜头'],
   ['按住空格 / 点运杆', '锁定方向，进入运杆'],
-  ['左键后拉再前推', '前推越快，力度越大'],
+  ['左键后拉再前推', '距离和速度决定力度'],
   ['松开空格 / Esc', '取消未击出的运杆'],
   ['按住右键上下拖动', '只调整俯仰'],
   ['Shift + 拖动', '精细瞄准'],
@@ -87,7 +106,10 @@ const keys = [
 </script>
 
 <template>
-  <main @contextmenu.prevent :class="{ overhead: c.view === 'top' || !!g.hand }">
+  <main
+    @contextmenu.prevent
+    :class="{ overhead: c.view === 'top' || !!g.hand, touch: s.touch, placing: !!g.hand }"
+  >
     <canvas
       ref="canvas"
       :class="{ place: g.hand, drawing: c.locked }"
@@ -141,7 +163,7 @@ const keys = [
           <Volume2 v-if="s.audio" /><VolumeX v-else />
         </button>
         <button class="icon glass" title="重新开局" @click="menu('reset')"><RotateCcw /></button>
-        <button class="icon glass" title="全屏" @click="fullscreen">
+        <button v-if="canFullscreen" class="icon glass" title="全屏" @click="fullscreen">
           <Minimize v-if="s.full" /><Maximize v-else />
         </button>
         <button class="icon glass" title="游戏设置" @click="menu('settings')"><Settings /></button>
@@ -165,7 +187,7 @@ const keys = [
         {{ g.message }}　{{ g.hand === 'head' ? '点击开球线后方摆放母球' : '点击台面摆放自由球' }}
       </div>
       <div class="notice" v-else-if="c.view === 'orbit'">
-        自由观察　·　WASD 移动，拖动环视，右键返回
+        {{ s.touch ? '单指环视 · 双指缩放' : '自由观察　·　WASD 移动，拖动环视，右键返回' }}
       </div>
       <template v-else>
         <div class="notice" v-if="g.message">{{ g.message }}</div>
@@ -200,6 +222,27 @@ const keys = [
       </button>
     </section>
 
+    <div v-if="s.touch && !disabled && !locked && c.view === 'aim'" class="touch-tools glass">
+      <button @click="s.precise = !s.precise" :aria-pressed="s.precise" :class="{ on: s.precise }">
+        <Target />微调
+      </button>
+      <button @click="recenter"><LocateFixed />回正</button>
+    </div>
+    <p v-if="s.touch && !disabled && c.view !== 'orbit'" class="gesture-hint">
+      {{
+        locked
+          ? s.strokeMode === 'release'
+            ? '下拉后松手击球'
+            : c.swing === 'armed'
+              ? '向前推回起点击球'
+              : '向下拉杆，再向前推'
+          : c.view === 'top'
+            ? '拖动瞄准 · 点运杆击球'
+            : s.precise
+              ? '微调开启 · 小幅转向'
+              : '滑动瞄准 · 双指缩放'
+      }}
+    </p>
     <footer v-if="!disabled">
       <div class="english" :inert="locked">
         <button
@@ -210,11 +253,23 @@ const keys = [
           @dblclick="c.spin = { x: 0, z: 0 }"
         >
           <span class="cueball"></span>
-          <i :style="{ left: 50 + c.spin.x * 36 + '%', top: 50 - c.spin.z * 36 + '%' }"></i>
+          <i
+            v-if="raisedPoint"
+            class="requested"
+            :style="{ left: 50 + c.spin.x * 36 + '%', top: 50 - c.spin.z * 36 + '%' }"
+          ></i>
+          <i
+            :style="{ left: 50 + contactSpin.x * 36 + '%', top: 50 - contactSpin.z * 36 + '%' }"
+          ></i>
         </button>
         <div>
-          <small>击球点</small><strong>{{ spinName }}</strong
-          ><span v-if="Math.round(c.lift) !== 4">仰角 {{ Math.round(c.lift) }}°</span>
+          <small>{{ raisedPoint ? '实际击球点' : '击球点' }}</small>
+          <strong>{{ spinName }}</strong>
+          <span v-if="pose?.adjusted" class="clearance" title="空心点为原选打点，红点为实际打点"
+            >{{ pose.blocker ? '避让 ' + pose.blocker + ' 号' : '避库' }} ·
+            {{ Math.round(pose.lift) }}°</span
+          >
+          <span v-else-if="Math.round(c.lift) !== 4">仰角 {{ Math.round(c.lift) }}°</span>
         </div>
       </div>
       <div class="tips">
@@ -264,7 +319,7 @@ const keys = [
           :disabled="c.delivering"
           :aria-pressed="c.locked"
           aria-keyshortcuts="Space"
-          title="按住空格或点击切换运杆"
+          :title="s.touch ? '轻点切换运杆' : '按住空格或点击切换运杆'"
         >
           <LockKeyhole v-if="locked" /><MoveVertical v-else />
           {{ c.delivering ? '出杆' : c.locked ? '取消' : '运杆' }}
@@ -283,7 +338,11 @@ const keys = [
         <template v-else-if="s.panel === 'settings'">
           <h2>游戏设置</h2>
           <label
-            >鼠标出杆方式<select v-model="s.strokeMode" aria-label="鼠标出杆方式">
+            >{{ s.touch ? '触控出杆方式' : '鼠标出杆方式'
+            }}<select
+              v-model="s.strokeMode"
+              :aria-label="s.touch ? '触控出杆方式' : '鼠标出杆方式'"
+            >
               <option value="swing">前推出杆</option>
               <option value="release">松手出杆</option>
             </select></label
@@ -291,8 +350,10 @@ const keys = [
           <p class="stroke-help">
             {{
               s.strokeMode === 'swing'
-                ? '按住空格锁定瞄准，左键向下拖动拉杆，再推回起点击球。前推越快，力度越大。'
-                : '按住空格锁定瞄准，左键下拉蓄力，松开左键击球。提前松开空格可取消。'
+                ? (s.touch ? '轻点「运杆」后，单指' : '按住空格后，按住左键') +
+                  '向下拉杆，再推回起点击球。后拉越远、前推越快，力度越大。'
+                : (s.touch ? '轻点「运杆」后，单指' : '按住空格后，左键') +
+                  '下拉，松手击球。后拉距离和速度决定力度。'
             }}
           </p>
           <label
@@ -312,6 +373,14 @@ const keys = [
           <label
             >瞄准灵敏度<input type="range" min=".2" step=".1" max="2" v-model.number="s.sense"
           /></label>
+          <label v-if="s.touch"
+            >球杆仰角 {{ Math.round(c.lift) }}°<input
+              type="range"
+              min="3"
+              max="18"
+              step="1"
+              v-model.number="c.lift"
+          /></label>
           <label>碰撞音效<input type="checkbox" v-model="s.audio" /></label>
           <label
             >音效音量<input type="range" v-model.number="s.volume" min="0" max="1" step=".05"
@@ -321,7 +390,7 @@ const keys = [
         </template>
         <template v-else-if="s.panel === 'help'">
           <h2>操作说明</h2>
-          <label v-for="[key, txt] in keys" :key="key"
+          <label v-for="[key, txt] in s.touch ? touchKeys : keys" :key="key"
             ><span>{{ txt }}</span
             ><b>{{ key }}</b></label
           >
