@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-import { X, Z, geometry, spec, type Mode } from '../model'
+import { X, Z, geometry, spec, backing, type Pocket, type Mode } from '../model'
 import { canvas, cloth, timber } from './materials'
 
 export const mat = (color: string | number, roughness = 0.6, metalness = 0) =>
@@ -24,6 +24,99 @@ export function box(
 ) {
   return mesh(g, r ? new RoundedBoxGeometry(w, h, d, 2, r) : new T.BoxGeometry(w, h, d), m, x, y, z)
 }
+const sideJoin = 0.077,
+  cornerJoin = 0.067
+
+// Local +X points out of the table, along the bisector of the mouth.
+// The leather and its copper support meet the cloth exactly at the throat.
+function roundedPocket(
+  group: T.Group,
+  p: Pocket,
+  H: number,
+  brass: T.Material,
+  leather: T.Material,
+  inner: T.Material,
+) {
+  const frame = new T.Group()
+  frame.position.set(p.x, 0, p.z)
+  frame.rotation.y = -Math.atan2(Math.sign(p.z), Math.sign(p.x))
+  group.add(frame)
+  const shape = new T.Shape()
+  shape.moveTo(0, p.r)
+  if (p.z === 0) {
+    const w = spec[8].rail - backing
+    shape.lineTo(0, sideJoin)
+    shape.lineTo(w - 0.018, sideJoin)
+    shape.quadraticCurveTo(w, sideJoin, w, sideJoin - 0.018)
+    shape.lineTo(w, -sideJoin + 0.018)
+    shape.quadraticCurveTo(w, -sideJoin, w - 0.018, -sideJoin)
+    shape.lineTo(0, -sideJoin)
+  } else {
+    const outer = spec[8].rail,
+      inset = backing - p.r / Math.SQRT2
+    const local = (x: number, z: number): [number, number] => [
+      (x + z - 2 * inset) / Math.SQRT2,
+      (x - z) / Math.SQRT2,
+    ]
+    shape.lineTo(...local(backing, -cornerJoin))
+    shape.lineTo(...local(outer, -cornerJoin))
+    shape.lineTo(...local(outer, 0.022))
+    const control = 0.022 + (outer - 0.022) * 0.552285
+    shape.bezierCurveTo(...local(outer, control), ...local(control, outer), ...local(0.022, outer))
+    shape.lineTo(...local(-cornerJoin, outer))
+    shape.lineTo(...local(-cornerJoin, backing))
+  }
+  shape.lineTo(0, -p.r)
+  shape.absarc(0, 0, p.r, -Math.PI / 2, Math.PI / 2, false)
+  shape.closePath()
+  function layer(y: number, top: number, bevel: number, material: T.Material) {
+    const g = new T.ExtrudeGeometry(shape, {
+      depth: top - y - 2 * bevel,
+      bevelOffset: -bevel,
+      bevelSize: bevel,
+      bevelThickness: bevel,
+      bevelSegments: 4,
+      curveSegments: 24,
+    })
+    g.rotateX(-Math.PI / 2)
+    mesh(frame, g, material, 0, y + bevel, 0)
+  }
+  layer(-0.061, H - 0.019, 0.002, leather)
+  layer(H - 0.019, H - 0.013, 0.001, brass)
+  layer(H - 0.013, H + 0.001, 0.005, leather)
+  // Keep the lining just inside the leather to avoid coincident faces.
+  mesh(
+    frame,
+    new T.CylinderGeometry(p.r - 0.0006, p.r - 0.0006, H - 0.007, 48, 1, true, 0, Math.PI),
+    inner,
+    0,
+    (H - 0.007) / 2,
+    0,
+  )
+  // Recessed seam and a line of short leather stitches, all in one draw call.
+  const seam = mesh(
+    frame,
+    new T.TorusGeometry(p.r + 0.007, 0.0008, 6, 64, Math.PI),
+    brass,
+    0,
+    H + 0.001,
+    0,
+  )
+  seam.rotation.x = -Math.PI / 2
+  seam.rotateZ(-Math.PI / 2)
+  const stitch = new T.InstancedMesh(new T.CapsuleGeometry(0.00048, 0.0027, 2, 4), brass, 30)
+  const pose = new T.Object3D()
+  for (let i = 0; i < stitch.count; i++) {
+    const a = Math.PI * ((i + 0.5) / stitch.count - 0.5),
+      radius = p.r + 0.013
+    pose.rotation.set(0, -a, 0, 'YXZ')
+    pose.rotateX(Math.PI / 2)
+    pose.position.set(Math.cos(a) * radius, H + 0.001, Math.sin(a) * radius)
+    pose.updateMatrix()
+    stitch.setMatrixAt(i, pose.matrix)
+  }
+  frame.add(stitch)
+}
 export function table(mode: Mode) {
   const group = new T.Group()
   const { pockets, rails } = geometry(mode),
@@ -33,7 +126,7 @@ export function table(mode: Mode) {
     H = t.height
   const brass = mat(0xd6a75d, 0.26, 0.63),
     dark = mat(0x191619, 0.41),
-    leather = mat(0x27201b, 0.52)
+    leather = mat(mode === 8 ? 0x5b3821 : 0x27201b, 0.52)
   const wood = new T.MeshStandardMaterial({ map: timber(), roughness: 0.31 })
   const pearl = mat(0xffedbe, 0.32, 0.2)
   box(group, dark, W * 2, 0.18, L * 2, 0, -0.152, 0, 0.065)
@@ -63,15 +156,19 @@ export function table(mode: Mode) {
     bed.holes.push(path)
     const inner = new T.MeshBasicMaterial({ color: 0x0b0807, side: T.DoubleSide })
     mesh(group, new T.CylinderGeometry(p.r, p.r * 0.88, 0.12, 48, 1, true), inner, p.x, -0.06, p.z)
-    const lining = mesh(
-      group,
-      new T.CylinderGeometry(p.r, p.r, H, 56, 1, true, Math.PI * 0.47, Math.PI * 1.06),
-      inner,
-      p.x,
-      H / 2,
-      p.z,
-    )
-    lining.rotation.y = -Math.atan2(p.z === 0 ? 0 : Math.sign(p.z), Math.sign(p.x)) - Math.PI / 2
+    if (mode === 8) {
+      roundedPocket(group, p, H, brass, leather, inner)
+    } else {
+      const lining = mesh(
+        group,
+        new T.CylinderGeometry(p.r, p.r, H, 56, 1, true, Math.PI * 0.47, Math.PI * 1.06),
+        inner,
+        p.x,
+        H / 2,
+        p.z,
+      )
+      lining.rotation.y = -Math.atan2(p.z === 0 ? 0 : Math.sign(p.z), Math.sign(p.x)) - Math.PI / 2
+    }
     mesh(
       group,
       new T.CylinderGeometry(p.r * 0.92, p.r, 0.007, 48),
@@ -80,8 +177,9 @@ export function table(mode: Mode) {
       -0.052,
       p.z,
     )
-    const rim = new T.TorusGeometry(p.r + 0.002, 0.003, 10, 56)
+    const rim = new T.TorusGeometry(p.r + 0.001, mode === 8 ? 0.0013 : 0.003, 10, 56)
     mesh(group, rim, dark, p.x, 0, p.z).rotation.x = -Math.PI / 2
+    if (mode === 8) continue
     // Leather pocket shield wraps the outer half of the opening.
     const shield = new T.Shape()
     const outer = p.z === 0 ? t.rail - 0.026 : t.end - 0.011
@@ -123,18 +221,20 @@ export function table(mode: Mode) {
   rails.forEach((chain) => {
     const side = Math.abs(chain[0].x) > X
     const outline = chain.map((p) => new T.Vector2(p.x, -p.z))
-    for (const p of [chain[chain.length - 1], chain[0]]) {
-      outline.push(
-        new T.Vector2(
-          side ? Math.sign(p.x) * (X + 0.054) : p.x,
-          side ? -p.z : -Math.sign(p.z) * (Z + 0.054),
-        ),
-      )
-    }
+    if (mode === 9)
+      for (const p of [chain[chain.length - 1], chain[0]]) {
+        outline.push(
+          new T.Vector2(
+            side ? Math.sign(p.x) * (X + 0.054) : p.x,
+            side ? -p.z : -Math.sign(p.z) * (Z + 0.054),
+          ),
+        )
+      }
     const shape = new T.Shape(outline)
     const g = new T.ExtrudeGeometry(shape, {
       depth: H - 0.014,
       bevelSize: 0.003,
+      bevelOffset: mode === 8 ? -0.003 : 0,
       bevelThickness: 0.005,
       bevelSegments: 4,
     })
@@ -147,17 +247,20 @@ export function table(mode: Mode) {
     g.computeVertexNormals()
     mesh(group, g, rubber, 0, 0.009, 0).rotation.x = -Math.PI / 2
   })
+  const start = mode === 8 ? sideJoin : 0.103,
+    end = mode === 8 ? cornerJoin : 0.087
+  const woodInset = mode === 8 ? backing - 0.002 : 0.046
   for (const a of [-1, 1]) {
     for (const b of [-1, 1]) {
-      const len = Z - 0.19
-      const mid = b * (Z / 2 + 0.008)
+      const len = Z - start - end
+      const mid = b * (start + len / 2)
       box(
         group,
         wood,
-        t.rail - 0.046,
+        t.rail - woodInset,
         0.117,
         len,
-        (a * (W + X + 0.046)) / 2,
+        (a * (W + X + woodInset)) / 2,
         H - 0.0585,
         mid,
         0.009,
@@ -187,7 +290,7 @@ export function table(mode: Mode) {
       wood,
       t.end - 0.046,
       0.117,
-      2 * X - 0.16,
+      2 * X - (mode === 8 ? 2 * cornerJoin : 0.16),
       0,
       H - 0.0585,
       (a * (L + Z + 0.046)) / 2,

@@ -15,6 +15,7 @@ import {
   View,
   Target,
   MoveHorizontal,
+  LockKeyhole,
   ArrowUpRight,
   X,
   Focus,
@@ -55,10 +56,12 @@ function accept(pass: boolean) {
 }
 const keys = [
   ['左右拖动', '瞄准方向'],
-  ['向下拉杆再松开', '蓄力击球'],
+  ['向下拖动，松开击球', '松手出杆'],
+  ['后拉再前推，越快越重', '前推出杆'],
+  ['按住右键上下拖动', '调整瞄准俯仰'],
   ['空格', '按住蓄力，松开击球'],
   ['Shift + 拖动', '精细瞄准'],
-  ['右键 / C', '切换自由观察'],
+  ['右键单击 / C', '切换自由观察'],
   ['W A S D', '观察时移动，瞄准时调整视角'],
   ['滚轮', '缩放'],
   ['V', '切换俯视'],
@@ -71,7 +74,11 @@ const keys = [
 
 <template>
   <main @contextmenu.prevent :class="{ overhead: c.view === 'top' || !!g.hand }">
-    <canvas ref="canvas" :class="{ place: g.hand }" aria-label="三维台球桌"></canvas>
+    <canvas
+      ref="canvas"
+      :class="{ place: g.hand, drawing: c.dragging }"
+      aria-label="三维台球桌"
+    ></canvas>
     <div class="shade"></div>
     <header>
       <section class="brand">
@@ -161,6 +168,9 @@ const keys = [
       </template>
     </div>
 
+    <div v-if="g.moving && c.swing === 'hit'" class="status feedback">
+      <div class="notice">出杆力度 {{ c.power }}%</div>
+    </div>
     <section class="views glass" v-if="!disabled">
       <button title="瞄准视角" :class="{ on: c.view === 'aim' }" @click="changeView('aim')">
         <Focus />瞄准
@@ -191,14 +201,31 @@ const keys = [
         </div>
       </div>
       <div class="tips">
-        <span><MoveHorizontal />拖动瞄准</span><span><Mouse />右键观察</span
-        ><span><Mouse />滚轮缩放</span>
+        <template v-if="c.dragging">
+          <span class="locked"><LockKeyhole />方向已锁定</span>
+          <span>{{
+            c.swing === 'armed'
+              ? '前推击球，松手取消'
+              : c.swing === 'draw'
+                ? '继续向后拉杆'
+                : '松开击球'
+          }}</span>
+        </template>
+        <template v-else-if="c.view === 'orbit'"
+          ><span><Mouse />拖动环视</span><span>滚轮缩放</span></template
+        >
+        <template v-else>
+          <span><MoveHorizontal />拖动瞄准</span>
+          <span v-if="c.view === 'aim'"><Mouse />右键拖动调俯仰</span>
+          <span>{{ s.strokeMode === 'swing' ? '后拉再前推' : '下拉松手击球' }}</span>
+        </template>
         <button title="操作说明" @click="menu('help')">?</button>
       </div>
       <section class="shot glass" v-if="c.view !== 'orbit'">
         <div class="power">
           <label for="power"
-            >击球力度 <b>{{ c.power }}<small>%</small></b></label
+            >{{ c.swing !== 'idle' ? '出杆力度' : '击球力度' }}
+            <b>{{ c.power }}<small>%</small></b></label
           >
           <div class="meter">
             <div :style="{ width: c.power + '%' }"></div>
@@ -226,6 +253,19 @@ const keys = [
         <template v-if="s.error">{{ s.error }}</template>
         <template v-else-if="s.panel === 'settings'">
           <h2>游戏设置</h2>
+          <label
+            >鼠标出杆方式<select v-model="s.strokeMode" aria-label="鼠标出杆方式">
+              <option value="release">松手出杆</option>
+              <option value="swing">前推出杆</option>
+            </select></label
+          >
+          <p class="stroke-help">
+            {{
+              s.strokeMode === 'swing'
+                ? '按住左键向下拉杆，再推回按下的位置击球。前推越快，力度越大。提前松手可取消。'
+                : '按住左键向下拉杆，拉得越远，力度越大。松开左键击球。'
+            }}
+          </p>
           <label
             >瞄准辅助<select v-model.number="c.guide">
               <option value="0">专业 · 无辅助</option>

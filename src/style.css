@@ -31,6 +31,15 @@ canvas {
 canvas:active {
   cursor: grabbing;
 }
+canvas.drawing {
+  cursor: ns-resize;
+}
+.stroke-help {
+  color: #d9c7a8;
+  font-size: 13px;
+  line-height: 1.65;
+  margin: 8px 0;
+}
 canvas.place {
   cursor: crosshair;
 }
@@ -426,7 +435,7 @@ nav {
   box-shadow: 0 1px 3px #2608008f;
 }
 .tips {
-  gap: 24px;
+  gap: 16px;
   font-size: 13px;
   color: #fffef5;
   white-space: nowrap;
@@ -435,6 +444,20 @@ nav {
 }
 .tips span {
   gap: 7px;
+}
+.tips .locked {
+  color: var(--gold);
+}
+.feedback .notice {
+  animation: fadePower 1.6s both;
+}
+@keyframes fadePower {
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 .tips svg {
   width: 16px;

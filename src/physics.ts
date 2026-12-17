@@ -86,15 +86,12 @@ export type Sound = (
 function edges(b: Ball, mode: Mode, e: Events, hit: Sound) {
   if (Math.abs(b.x) < X - R && Math.abs(b.z) < Z - R) return
   const { pockets, rails } = tables[mode]
-  for (const p of pockets) {
-    if ((b.x - p.x) ** 2 + (b.z - p.z) ** 2 < (p.r - 0.008) ** 2) {
-      b.down = 0.001
-      e.pots.push(b.id)
-      hit('pot', 2, b.x, b.z)
-      return
-    }
-  }
-  for (const chain of rails)
+  // A curved lip is one continuous cushion. Resolve only its closest
+  // point so neighbouring samples cannot apply multiple impulses.
+  for (const chain of rails) {
+    let best = R * R,
+      nx = 0,
+      nz = 0
     for (let i = 1; i < chain.length; i++) {
       const a = chain[i - 1],
         c = chain[i],
@@ -103,24 +100,41 @@ function edges(b: Ball, mode: Mode, e: Events, hit: Sound) {
       const t = clamp(((b.x - a.x) * dx + (b.z - a.z) * dz) / (dx * dx + dz * dz), 0, 1)
       const x = b.x - a.x - dx * t,
         z = b.z - a.z - dz * t
-      if (x * x + z * z >= R * R) continue
-      const d = Math.hypot(x, z) || 1e-9,
-        nx = x / d,
-        nz = z / d
-      b.x += nx * (R - d)
-      b.z += nz * (R - d)
-      const v = -nx * b.vx - nz * b.vz
-      if (v <= 0) continue
-      const side = clamp((nz * b.vx - nx * b.vz - b.wy * R) * 0.24, -0.2 * v, 0.2 * v)
-      b.vx += 1.81 * v * nx - side * nz
-      b.vz += 1.81 * v * nz + side * nx
-      b.wy += (side * 2.5) / R
-      if (e.first) {
-        e.hitRail = true
-        if (b.id) e.rails.add(b.id)
+      const d2 = x * x + z * z
+      if (d2 < best) {
+        best = d2
+        nx = x
+        nz = z
       }
-      if (v > 0.12) hit('rail', v, b.x, b.z)
     }
+    if (best >= R * R) continue
+    const d = Math.sqrt(best) || 1e-9
+    nx /= d
+    nz /= d
+    b.x += nx * (R - d)
+    b.z += nz * (R - d)
+    const v = -nx * b.vx - nz * b.vz
+    if (v <= 0) continue
+    const side = clamp((nz * b.vx - nx * b.vz - b.wy * R) * 0.24, -0.2 * v, 0.2 * v)
+    b.vx += 1.81 * v * nx - side * nz
+    b.vz += 1.81 * v * nz + side * nx
+    b.wy += (side * 2.5) / R
+    if (e.first) {
+      e.hitRail = true
+      if (b.id) e.rails.add(b.id)
+    }
+    if (v > 0.12) hit('rail', v, b.x, b.z)
+  }
+  // Test the slate cut only after contact with the jaws. Reaching the
+  // visible mouth alone does not count as falling in.
+  for (const p of pockets) {
+    if ((b.x - p.x) ** 2 + (b.z - p.z) ** 2 < p.capture ** 2) {
+      b.down = 0.001
+      e.pots.push(b.id)
+      hit('pot', 2, b.x, b.z)
+      return
+    }
+  }
 }
 // Solve |relativePosition + relativeVelocity * t|² = D² before advancing.
 // This also catches grazing hits whose endpoints both lie outside the ball.
@@ -151,6 +165,16 @@ export function step(balls: Ball[], mode: Mode, e: Events, hit: Sound = () => {}
   let max = 0
   for (const b of balls) {
     if (b.down) {
+      if (b.down < 0.65) {
+        const pocket = tables[mode].pockets.find(
+          (p) => (p.x - b.x) ** 2 + (p.z - b.z) ** 2 <= p.r * p.r,
+        )
+        if (pocket) {
+          const roll = 1 - Math.exp(-22 * STEP)
+          b.x += (pocket.x - b.x) * roll
+          b.z += (pocket.z - b.z) * roll
+        }
+      }
       b.down = Math.min(1, b.down + STEP * 4)
       continue
     }
@@ -202,7 +226,7 @@ export function trace(start: Point, dir: Point, balls: Ball[], mode: Mode, skip 
     }
   }
   for (const b of balls) if (!b.down && b.id && b.id !== skip) circle(b, D, b.id)
-  for (const p of tables[mode].pockets) circle(p, p.r - 0.008, -2)
+  for (const p of tables[mode].pockets) circle(p, p.capture, -2)
   for (const rail of tables[mode].rails)
     for (let i = 1; i < rail.length; i++) {
       const a = rail[i - 1],
@@ -221,6 +245,7 @@ export function trace(start: Point, dir: Point, balls: Ball[], mode: Mode, skip 
         normal = { x: nx, z: nz }
       }
       circle(a, R, -1)
+      if (i === rail.length - 1) circle(b, R, -1)
       circle(b, R, -1)
     }
   return { x: start.x + dir.x * distance, z: start.z + dir.z * distance, distance, id, normal }

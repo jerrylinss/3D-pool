@@ -1,7 +1,8 @@
-import { reactive, ref, shallowReactive, onMounted, onUnmounted } from 'vue'
+import { reactive, ref, shallowReactive, onMounted, onUnmounted, watch } from 'vue'
+import { DRAW_LENGTH, REST_GAP, intent, MouseStroke, type StrokeMode } from './stroke'
 import { defineStore } from 'pinia'
 import { Match } from './game'
-import { controls, createView } from './scene/view'
+import { controls, createView, DEFAULT_PITCH } from './scene/view'
 import { clamp, type Mode } from './model'
 import { STEP, type Sound } from './physics'
 
@@ -55,7 +56,21 @@ export const usePlay = defineStore('play', () => {
     sense = ref(1),
     full = ref(false),
     error = ref('')
-  return { game, c, panel, audio, volume, sense, full, error }
+  const strokeMode = ref<StrokeMode>('release')
+  const storageKey = 'real-pool.stroke-mode'
+  try {
+    if (localStorage.getItem(storageKey) === 'swing') strokeMode.value = 'swing'
+  } catch {
+    /* The offline file can run without storage access. */
+  }
+  watch(strokeMode, (mode) => {
+    try {
+      localStorage.setItem(storageKey, mode)
+    } catch {
+      /* keep this session's setting */
+    }
+  })
+  return { game, c, panel, audio, volume, sense, full, error, strokeMode }
 })
 
 export function useControls() {
@@ -70,8 +85,13 @@ export function useControls() {
     charge = 0
   let x = 0,
     y = 0,
-    drag = '',
-    distance = 0,
+    startX = 0,
+    startY = 0,
+    pointer = -1,
+    drag: '' | 'pending' | 'rotate' | 'power' | 'orbit' | 'spin' | 'right' | 'pitch' = '',
+    storedPower = c.power,
+    stroke = new MouseStroke(),
+    shotPower = 0,
     dirty = true,
     settle = 1
   const abort = new AbortController()
@@ -81,20 +101,33 @@ export function useControls() {
   const ready = () =>
     !store.panel && !game.moving && !game.hand && !game.choice && game.winner < 0 && !shotDelay
   function reset(mode: Mode = game.mode, practice = game.practice, next = false) {
+    cancel()
     game.reset(mode, practice, next)
     Object.assign(c, controls(), { guide: c.guide, quality: c.quality })
-    cancel()
     shotDelay = 0
     acc = 0
     store.panel = ''
   }
+  function stopPointer() {
+    const id = pointer
+    pointer = -1
+    drag = ''
+    if (id >= 0 && canvas.value?.hasPointerCapture(id)) canvas.value.releasePointerCapture(id)
+  }
   function cancel() {
     keys.clear()
     charge = 0
-    drag = ''
-    c.dragging = false
+    stopPointer()
+    if (c.dragging) {
+      c.swing = 'idle'
+      c.power = storedPower
+      c.back = 0
+      c.dragging = false
+    }
   }
   function changeView(type: 'aim' | 'top' | 'orbit') {
+    if (shotDelay) return
+    cancel()
     if (type === 'orbit') {
       c.orbit = c.angle
       c.moveZ = c.moveX = 0
@@ -103,6 +136,14 @@ export function useControls() {
     c.height = 1
     c.zoom = 1
   }
+  function strikeNow(power: number) {
+    c.back = 0
+    c.dragging = false
+    c.orbit = c.angle
+    c.moveZ = 0
+    game.start(c.angle, power / 100, c.spin, (c.lift * Math.PI) / 180)
+    hit('cue', power / 11, game.balls[0].x, game.balls[0].z)
+  }
   function shoot() {
     if (!ready()) return
     if (c.view === 'orbit') {
@@ -110,12 +151,13 @@ export function useControls() {
       return
     }
     if (store.audio) fx.unlock()
-    c.dragging = false
     charge = 0
+    c.dragging = false
+    shotPower = c.power
     shotDelay = 0.19
   }
   function spin(e: PointerEvent) {
-    if (!ready()) return
+    if (!ready() || c.dragging || pointer !== -1) return
     const el = e.currentTarget as HTMLElement
     if (e.type === 'pointerdown') el.setPointerCapture(e.pointerId)
     if (!el.hasPointerCapture(e.pointerId)) return
@@ -127,18 +169,12 @@ export function useControls() {
     c.spin = { x: x * k, z: z * k }
   }
   function down(e: PointerEvent) {
+    if (pointer !== -1 || charge || !e.isPrimary || ![0, 2].includes(e.button)) return
     if (store.panel) {
       store.panel = ''
       return
     }
-    if (game.moving && e.button === 0) {
-      x = e.clientX
-      y = e.clientY
-      drag = 'orbit'
-      canvas.value!.setPointerCapture(e.pointerId)
-      return
-    }
-    if (game.hand && !game.choice) {
+    if (game.hand && !game.choice && e.button === 0) {
       const p = view?.pick(e.clientX, e.clientY)
       if (p && game.place(p)) {
         autoAim()
@@ -146,26 +182,37 @@ export function useControls() {
       } else game.message = '请在可用区域内摆放，避开其他球'
       return
     }
-    if (!ready()) return
-    if (e.button === 2) {
-      changeView(c.view === 'orbit' ? 'aim' : 'orbit')
-      return
-    }
-    if (e.button !== 0) return
-    x = e.clientX
-    y = e.clientY
-    distance = 0
-    drag = c.view === 'orbit' ? 'orbit' : e.ctrlKey ? 'spin' : 'aim'
-    canvas.value!.setPointerCapture(e.pointerId)
+    if (!ready() && !(game.moving && e.button === 0)) return
+    startX = x = e.clientX
+    startY = y = e.clientY
+    pointer = e.pointerId
+    drag =
+      e.button === 2
+        ? 'right'
+        : game.moving || c.view === 'orbit'
+          ? 'orbit'
+          : e.ctrlKey
+            ? 'spin'
+            : 'pending'
+    storedPower = c.power
+    stroke = new MouseStroke()
+    canvas.value!.setPointerCapture(pointer)
+    if (drag === 'pending' && store.strokeMode === 'swing' && store.audio) fx.unlock()
   }
   function move(e: PointerEvent) {
-    if (!drag || (!ready() && !(game.moving && drag === 'orbit'))) return
-    const dx = e.clientX - x,
+    if (pointer !== e.pointerId || (!ready() && !(game.moving && drag === 'orbit'))) return
+    let dx = e.clientX - x,
       dy = e.clientY - y
-    distance += dy
     x = e.clientX
     y = e.clientY
-    if (drag === 'orbit') {
+    if (drag === 'right') {
+      if (c.view !== 'aim' || Math.abs(y - startY) < 4) return
+      drag = 'pitch'
+      dy = y - startY
+    }
+    if (drag === 'pitch') {
+      c.pitch = clamp(c.pitch - dy * 0.17 * store.sense, 7, 74)
+    } else if (drag === 'orbit') {
       c.orbit += dx * 0.006
       c.height = clamp(c.height + dy * 0.004, 0.36, 1.55)
     } else if (drag === 'spin') {
@@ -174,22 +221,45 @@ export function useControls() {
         k = Math.max(1, Math.hypot(sx, sz))
       c.spin = { x: sx / k, z: sz / k }
     } else {
-      if (drag === 'aim' && Math.abs(dx) > 2 && Math.abs(dx) > Math.abs(dy)) drag = 'rotate'
-      if (drag === 'aim' && Math.abs(distance) > 10) drag = 'power'
+      const distance = y - startY
+      if (drag === 'pending') {
+        dx = x - startX
+        drag = intent(dx, distance, e.shiftKey)
+        if (drag === 'pending') return
+      }
       if (drag === 'power') {
         c.dragging = true
-        c.power = clamp(Math.round((distance - 10) * 0.61), 0, 100)
-      } else if (c.view === 'top' && drag === 'rotate') {
+        if (store.strokeMode === 'swing') {
+          const sample = stroke.update(distance, e.timeStamp)
+          c.swing = sample.contact ? 'hit' : stroke.armed ? 'armed' : 'draw'
+          c.back = sample.back
+          c.power = sample.power
+          if (sample.contact) {
+            stopPointer()
+            strikeNow(sample.power)
+          }
+        } else {
+          c.power = clamp(Math.round((distance - 8) * 0.61), 0, 100)
+          c.back = (DRAW_LENGTH * c.power) / 100
+        }
+      } else if (c.view === 'top') {
         const pos = view?.pick(x, y),
           b = game.balls[0]
         if (pos) c.angle = Math.atan2(pos.x - b.x, b.z - pos.z)
       } else c.angle += dx * (e.shiftKey ? 0.00018 : 0.003) * store.sense
     }
   }
-  function up() {
-    if (drag === 'power' && c.power > 1) shoot()
-    drag = ''
-    c.dragging = false
+  function up(e: PointerEvent) {
+    if (pointer !== e.pointerId) return
+    // A fast stroke may end with a final position reported only on pointerup.
+    if (drag === 'power' && e.clientY !== y) move(e)
+    if (pointer !== e.pointerId) return
+    if (drag === 'right') changeView(c.view === 'orbit' ? 'aim' : 'orbit')
+    else if (drag === 'power') {
+      if (store.strokeMode === 'release' && c.power > 1) shoot()
+      else cancel()
+    }
+    stopPointer()
   }
   function autoAim() {
     const white = game.balls[0],
@@ -216,13 +286,14 @@ export function useControls() {
       store.panel = store.panel ? '' : 'settings'
       return
     }
-    if (!ready()) return
+    if (!ready() || pointer !== -1 || charge) return
     keys.add(e.code)
     if (e.code === 'Space') {
       if (c.view !== 'aim') {
         changeView('aim')
         return
       }
+      storedPower = c.power
       charge = 0.001
       c.dragging = true
     }
@@ -230,6 +301,7 @@ export function useControls() {
     if (e.code === 'KeyR') {
       c.spin = { x: 0, z: 0 }
       c.lift = 4
+      c.pitch = DEFAULT_PITCH
       autoAim()
       changeView('aim')
     }
@@ -237,7 +309,7 @@ export function useControls() {
   }
   function keyboard(dt: number) {
     const diff = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b))
-    if (keys.size && ready()) {
+    if (keys.size && ready() && pointer === -1 && !charge) {
       if (c.view === 'orbit') {
         c.orbit += dt * diff('KeyD', 'KeyA') * 1.34
         c.moveZ = clamp(c.moveZ + dt * diff('KeyS', 'KeyW') * 1.4, -1.6, 0.78)
@@ -246,13 +318,14 @@ export function useControls() {
           dt *
           (diff('KeyD', 'KeyA') + diff('ArrowRight', 'ArrowLeft')) *
           (keys.has('ShiftLeft') ? 0.041 : 0.94)
-        c.height = clamp(c.height + dt * diff('KeyW', 'KeyS'), 0.32, 1.72)
+        if (c.view === 'aim') c.pitch = clamp(c.pitch + dt * diff('KeyW', 'KeyS') * 35, 7, 74)
         c.lift = clamp(c.lift + 24 * dt * diff('KeyE', 'KeyQ'), 3, 18)
       }
     }
     if (charge && ready()) {
       charge += dt
       c.power = clamp(Math.round(charge * 69), 1, 100)
+      c.back = (DRAW_LENGTH * c.power) / 100
     }
   }
   let old = 0,
@@ -265,13 +338,8 @@ export function useControls() {
       keyboard(dt)
       if (shotDelay) {
         shotDelay = Math.max(0, shotDelay - dt)
-        c.back = ((shotDelay > 0 ? (0.2 * shotDelay) / 0.19 : 0) * c.power) / 100
-        if (!shotDelay) {
-          c.orbit = c.angle
-          c.moveZ = 0
-          game.start(c.angle, c.power / 100, c.spin, (c.lift * Math.PI) / 180)
-          hit('cue', c.power / 11, game.balls[0].x, game.balls[0].z)
-        }
+        c.back = (((DRAW_LENGTH * shotPower) / 100 + REST_GAP) * shotDelay) / 0.19 - REST_GAP
+        if (!shotDelay) strikeNow(shotPower)
       }
       if (game.moving) {
         acc += dt
@@ -287,8 +355,9 @@ export function useControls() {
         }
         if (!game.moving) {
           acc = 0
-          drag = ''
+          stopPointer()
           c.spin = { x: 0, z: 0 }
+          c.swing = 'idle'
           c.power = 35
           autoAim()
         }
@@ -324,11 +393,16 @@ export function useControls() {
     el.addEventListener('pointerdown', down, opt)
     el.addEventListener('pointermove', move, opt)
     el.addEventListener('pointerup', up, opt)
-    el.addEventListener('pointercancel', cancel, opt)
+    const lost = (e: PointerEvent) => {
+      if (pointer === e.pointerId) cancel()
+    }
+    el.addEventListener('pointercancel', lost, opt)
+    el.addEventListener('lostpointercapture', lost, opt)
     el.addEventListener(
       'wheel',
       (e) => {
-        if (!store.panel) c.zoom = clamp(c.zoom + Math.sign(e.deltaY) * 0.065, 0.55, 1.55)
+        if (!store.panel && !c.dragging && !shotDelay && pointer === -1)
+          c.zoom = clamp(c.zoom + Math.sign(e.deltaY) * 0.065, 0.55, 1.55)
       },
       opt,
     )

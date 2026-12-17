@@ -6,64 +6,69 @@ export const X = 0.635,
   D = 2 * R
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
 export const spec = {
-  8: { corner: 0.084, side: 0.087, height: 0.042, rail: 0.145, end: 0.145 },
+  8: { corner: 0.085, side: 0.085, height: 0.042, rail: 0.145, end: 0.145 },
   9: { corner: 0.115, side: 0.127, height: 0.0375, rail: 0.195, end: 0.17 },
 }
+export type Pocket = Point & { r: number; capture: number }
+export const backing = 0.048
+// Q8 Pro specifies the opening, but not the templates for the two jaw radii.
+// Construct tangent arcs and straight throats in the local rail frame (metres).
+function roundedJaws() {
+  const r = spec[8].corner / 2,
+    s = spec[8].side / 2
+  const sideRadius = 0.025,
+    cornerRadius = 0.035
+  const side: Point[] = [{ x: backing, z: s }]
+  const corner: Point[] = []
+  // The distance between the two diagonal tangents is exactly 2r.
+  const setback = Math.SQRT2 * r + (Math.SQRT2 - 1) * cornerRadius
+  for (let i = 0; i <= 16; i++) {
+    const a = ((i / 16) * Math.PI) / 2
+    side.push({ x: sideRadius * (1 - Math.sin(a)), z: s + sideRadius * (1 - Math.cos(a)) })
+    corner.push({
+      x: cornerRadius * (1 - Math.cos(a / 2)),
+      z: -setback + cornerRadius * Math.sin(a / 2),
+    })
+  }
+  corner.push({ x: backing, z: backing - Math.SQRT2 * r })
+  return { side, corner }
+}
+function straightJaws() {
+  const s = spec[9].side / 2,
+    c = spec[9].corner / Math.SQRT2
+  return {
+    side: [
+      { x: 0.05, z: s - 0.009 },
+      { x: 0, z: s },
+    ],
+    corner: [
+      { x: 0, z: -c },
+      { x: 0.042, z: -c + 0.031 },
+    ],
+  }
+}
 export function geometry(mode: Mode) {
-  const t = spec[mode],
-    c = t.corner / Math.SQRT2 + (mode === 8 ? 0.019 : 0.011),
-    s = t.side / 2
-  const pockets: { x: number; z: number; r: number }[] = []
+  const rounded = mode === 8,
+    t = spec[mode]
+  const { side, corner } = rounded ? roundedJaws() : straightJaws()
+  const pockets: Pocket[] = []
   const rails: Point[][] = []
-  // Each chain follows the rubber nose, including the jaws, from one pocket to the next.
+  const cornerR = t.corner / 2 + (rounded ? 0 : 0.009),
+    sideR = t.side / 2 + (rounded ? 0 : 0.006)
+  const center = rounded ? backing - cornerR / Math.SQRT2 : 0.011
+  const lip = rounded ? 0.0035 : 0.008
   for (const a of [-1, 1]) {
-    pockets.push({ x: a * (X + 0.026), z: 0, r: s + 0.006 })
+    pockets.push({ x: a * (X + (rounded ? backing : 0.026)), z: 0, r: sideR, capture: sideR - lip })
     for (const b of [-1, 1]) {
-      pockets.push({ x: a * (X + 0.011), z: b * (Z + 0.011), r: t.corner / 2 + 0.009 })
-      const jaw =
-        mode === 8
-          ? [
-              [0.048, -0.023],
-              [0.017, -0.011],
-              [0.005, -0.005],
-              [0, 0],
-              [0, 0.013],
-              [0.005, 0.024],
-              [0.016, 0.032],
-              [0.042, 0.037],
-            ]
-          : [
-              [0.05, -0.009],
-              [0, 0],
-              [0, 0.011],
-              [0.042, 0.042],
-            ]
-      const points = jaw.map(([dx, dz], i) => ({
-        x: a * (X + dx),
-        z: b * (i < jaw.length / 2 ? s + dz : Z - c + dz),
-      }))
-      rails.push(points)
+      pockets.push({ x: a * (X + center), z: b * (Z + center), r: cornerR, capture: cornerR - lip })
+      rails.push([
+        ...side.map((p) => ({ x: a * (X + p.x), z: b * p.z })),
+        ...corner.map((p) => ({ x: a * (X + p.x), z: b * (Z + p.z) })),
+      ])
     }
-    const end =
-      mode === 8
-        ? [
-            [0.037, 0.042],
-            [0.032, 0.016],
-            [0.024, 0.005],
-            [0.013, 0],
-          ]
-        : [
-            [0.042, 0.042],
-            [0.011, 0],
-          ]
-    const left = end.map(([dx, dz]) => ({ x: -X + c - dx, z: a * (Z + dz) }))
-    rails.push([
-      ...left,
-      ...left
-        .slice()
-        .reverse()
-        .map((p) => ({ x: -p.x, z: p.z })),
-    ])
+    // Mirror the same jaw across the pocket bisector for the short rail.
+    const right = corner.map((p) => ({ x: X + p.z, z: a * (Z + p.x) }))
+    rails.push([...right.map((p) => ({ x: -p.x, z: p.z })).reverse(), ...right])
   }
   return { pockets, rails }
 }
