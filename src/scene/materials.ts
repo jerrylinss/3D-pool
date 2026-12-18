@@ -29,20 +29,20 @@ function grain(c: CanvasRenderingContext2D, strength: number, weave = false) {
 export function cloth(mode: Mode) {
   return canvas(1024, 2048, (c) => {
     const pool = c.createRadialGradient(512, 970, 50, 512, 970, 1180)
-    pool.addColorStop(0, mode === 8 ? '#0caeb9' : '#228bc7')
-    pool.addColorStop(0.8, mode === 8 ? '#0394a2' : '#0b72a7')
-    pool.addColorStop(1, mode === 8 ? '#007482' : '#0d608d')
+    pool.addColorStop(0, mode === 8 ? '#149c83' : '#228bc7')
+    pool.addColorStop(0.8, mode === 8 ? '#098065' : '#0b72a7')
+    pool.addColorStop(1, mode === 8 ? '#046753' : '#0d608d')
     c.fillStyle = pool
     c.fillRect(0, 0, 1024, 2048)
     // Cloth extends 46 mm beyond the rubber on all sides.
-    c.strokeStyle = 'rgba(222,254,255,.36)'
+    c.strokeStyle = 'rgba(222,255,227,.36)'
     c.lineWidth = 1.2
     c.beginPath()
     c.moveTo(35, 1518)
     c.lineTo(989, 1518)
     c.stroke()
     for (const y of [530, 1518]) {
-      c.fillStyle = '#073847'
+      c.fillStyle = '#073c36'
       c.beginPath()
       c.arc(512, y, 6, 0, Math.PI * 2)
       c.fill()
