@@ -7,12 +7,12 @@ import {
   bandRadius,
   cueBands,
 } from '../src/cue'
-import { X, Z, R, spec, geometry, clamp, ball, type Mode } from '../src/model'
+import { X, Z, R, D, spec, geometry, clamp, ball, type Mode } from '../src/model'
 import { REST_GAP, MAX_DRAW_LENGTH } from '../src/stroke'
 import { strike } from '../src/physics'
 
 describe('球杆与库边的体积碰撞', () => {
-  it('零仰角的中杆在长边无遮挡时保持水平，跨库自动抬杆也不产生高杆旋转', () => {
+  it('零仰角时跨库仍保持水平，中杆不产生高杆旋转', () => {
     const center = { x: 0, z: 0 }
     const level = resolveCue(8, { x: 0, z: -0.9 }, 0, center, 0)
     expect(level.lift).toBe(0)
@@ -20,7 +20,7 @@ describe('球杆与库边的体积碰撞', () => {
     expect(level.adjusted).toBe(false)
     const white = ball(0, 0, X)
     const cleared = resolveCue(8, white, 0, center, 0)
-    expect(cleared.lift).toBeGreaterThan(0)
+    expect(cleared.lift).toBe(0)
     expect(cleared.spin).toEqual(center)
     strike(white, 0, 0.5, 0, cleared.spin.z, (cleared.lift * Math.PI) / 180)
     expect(Math.hypot(white.wx, white.wz)).toBe(0)
@@ -34,7 +34,7 @@ describe('球杆与库边的体积碰撞', () => {
     const frozen = resolveCue(8, white, 0, chosen, 4)
     expect(frozen.adjusted).toBe(true)
     expect(frozen.spin.z).toBeGreaterThan(0)
-    expect(frozen.lift).toBeGreaterThan(4)
+    expect(frozen.lift).toBe(4)
     const b = ball(0, white.x, white.z)
     strike(b, 0, 0.4, frozen.spin.x, frozen.spin.z, (frozen.lift * Math.PI) / 180)
     expect(b.wx).toBeLessThan(0)
@@ -51,7 +51,7 @@ describe('球杆与库边的体积碰撞', () => {
     expect(railDistance(8, { x: X - 0.008, z: -0.6 }, { x: 0, z: 1 })).toBeLessThan(0.2)
   })
   for (const mode of [8, 9] as Mode[])
-    it(mode + ' 球桌四边贴库、斜向与全行程均不穿库，触点位于球面', () => {
+    it(mode + ' 球桌主动抬杆时四边贴库和斜向全行程不穿库，触点位于球面', () => {
       let minimum = Infinity
       const { rails, pockets } = geometry(mode)
       // Sample against actual cushion segments and the pocket backs. The area
@@ -96,7 +96,8 @@ describe('球杆与库边的体积碰撞', () => {
               { x: 0, z: 0 },
               { x: -0.6, z: 0.8 },
             ]) {
-              const p = resolveCue(mode, white, angle + delta, requested, 4)
+              const p = resolveCue(mode, white, angle + delta, requested, 30)
+              expect(p.lift).toBe(30)
               expect(Math.hypot(p.spin.x, p.spin.z)).toBeLessThanOrEqual(1.000001)
               const contact = cuePosition(p, -REST_GAP)
               expect(
@@ -123,7 +124,13 @@ describe('球杆与库边的体积碰撞', () => {
     })
   it('忽略击球前方、已落袋和杆身之外的球', () => {
     const white = ball(0, 0, 0)
-    const balls = [white, ball(3, 0, -2 * R), { ...ball(9, 0, 2 * R), down: 1 }, ball(2, 0.09, 0.1)]
+    const balls = [
+      white,
+      ball(3, 0, -2 * R),
+      ball(6, 0, 3 * D + 0.0001),
+      { ...ball(9, 0, 2 * R), down: 1 },
+      ball(2, 0.09, 0.1),
+    ]
     const requested = { x: 0, z: 0 }
     expect(resolveCue(8, white, 0, requested, 4, balls)).toEqual(
       resolveCue(8, white, 0, requested, 4),
@@ -131,7 +138,7 @@ describe('球杆与库边的体积碰撞', () => {
   })
   it('只抬高到足以越过后方目标球，转开后恢复低杆', () => {
     const white = ball(0, 0, 0)
-    const balls = [white, ball(12, 0, 0.19), ball(4, 0, -0.35)]
+    const balls = [white, ball(12, 0, 3 * D), ball(4, 0, -0.35)]
     const requested = { x: 0, z: -0.5 }
     const pose = resolveCue(8, white, 0, requested, 4, balls)
     expect(pose.blocker).toBe(12)
@@ -140,6 +147,38 @@ describe('球杆与库边的体积碰撞', () => {
     expect(next.blocker).toBe(0)
     expect(next.spin).toEqual(requested)
     expect(next.lift).toBe(4)
+  })
+  it.each([0, 4, 45, 89])('贴库选点时保持 %i°，皮头沿同一杆轴移动', (lift) => {
+    const white = ball(0, 0.2, Z - R)
+    for (const point of [
+      { x: 0, z: -1 },
+      { x: 1, z: 0 },
+      { x: 0, z: 0 },
+    ]) {
+      const pose = resolveCue(8, white, 0, point, lift)
+      expect(pose.lift).toBe(lift)
+      expect(pose.blocker).toBe(0)
+      expect(Math.hypot(pose.spin.x, pose.spin.z)).toBeLessThanOrEqual(1.000001)
+      const contact = pose.contact
+      expect(Math.hypot(contact.x - white.x, contact.y - R, contact.z - white.z)).toBeCloseTo(R, 8)
+      const drawn = cuePosition(pose, MAX_DRAW_LENGTH)
+      expect((Math.atan2(drawn.y - contact.y, drawn.z - contact.z) * 180) / Math.PI).toBeCloseTo(
+        lift,
+        8,
+      )
+      if (!lift) expect(pose.spin.z).toBeGreaterThan(0)
+    }
+  })
+  it('手动扎杆时后方贴球不降低仰角，低杆避球保留打点', () => {
+    const white = ball(0, 0, 0),
+      balls = [white, ball(2, 0, D)]
+    const low = { x: 0, z: -1 }
+    const auto = resolveCue(8, white, 0, low, 0, balls)
+    expect(auto.lift).toBeGreaterThan(45)
+    expect(auto.spin.z).toBeCloseTo(-1)
+    const steep = resolveCue(8, white, 0, low, 89, balls)
+    expect(steep.lift).toBe(89)
+    expect(steep.adjusted).toBe(false)
   })
   it('贴球、斜向与多球同时阻挡时，整个行程均能避让', () => {
     let minimum = Infinity

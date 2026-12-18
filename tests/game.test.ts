@@ -103,7 +103,6 @@ describe('桌面与动力学', () => {
   })
   it('触屏满杆能打散中式宽袋球阵，首碰 1 号且至少四颗目标球碰库', () => {
     const g = new Match()
-    g.wide = true
     g.start(0, strikePower(100, true), { x: 0, z: 0 }, Math.PI / 45)
     expect(-g.balls[0].vz).toBeGreaterThan(10)
     for (let k = 0; k < 240; k++) g.advance(() => {})
@@ -136,13 +135,16 @@ describe('桌面与动力学', () => {
     expect(Math.abs(results[1] + 0.025)).toBeLessThan(0.012)
     expect(results[2]).toBeLessThan(-0.055)
   })
-  it.each([-1, 1])('高低杆 %i 平杆减弱，抬杆逐渐恢复，左右塞不受影响', (top) => {
+  it.each([-1, 1])('高低杆 %i 平杆减弱，抬杆逐渐恢复，竖轴侧旋随水平速度变化', (top) => {
     const rotation = (degrees: number) => {
       const a = ball(0, 0, 0)
       strike(a, 0, 0.45, 0.3, 0.8 * top, (degrees * Math.PI) / 180)
       const speed = Math.hypot(a.vx, a.vz)
       expect((a.wy * R) / speed).toBeCloseTo(1.25 * 0.3, 8)
-      return (a.wx * R) / a.vz / (0.8 * top)
+      // Project out the horizontal component of inclined side spin.
+      const follow = (a.wx * a.vz - a.wz * a.vx) / speed
+      const impulseSpeed = speed / Math.cos((degrees * Math.PI) / 180)
+      return (follow * R) / impulseSpeed / (0.8 * top)
     }
     expect(rotation(0)).toBeCloseTo(1, 8)
     expect(rotation(5)).toBeCloseTo(rotation(0), 8)
@@ -166,6 +168,27 @@ describe('桌面与动力学', () => {
     expect(flat).toBeGreaterThan(0)
     expect(draw(12)).toBeGreaterThan(flat)
     expect(raised).toBeGreaterThan(flat + 0.05)
+  })
+  it.each([65, 89])('%i° 扎杆左右塞走出对称弧线，中杆直行且能停稳', (degrees) => {
+    function path(side: number) {
+      const b = ball(0, 0, 0),
+        shot = events()
+      strike(b, 0, 0.32, side, 0, (degrees * Math.PI) / 180)
+      const startX = b.vx
+      for (let i = 0; i < 72; i++) step([b], 8, shot)
+      const { x, z } = b
+      if (side) expect(startX * b.vx).toBeLessThan(0)
+      let frames = 0
+      while (frames < 4800 && step([b], 8, shot)) frames++
+      expect(frames).toBeLessThan(4800)
+      return { x, z }
+    }
+    const left = path(-0.8),
+      right = path(0.8)
+    expect(right.x).toBeGreaterThan(0.03)
+    expect(left.x).toBeCloseTo(-right.x, 8)
+    expect(left.z).toBeCloseTo(right.z, 8)
+    expect(path(0).x).toBe(0)
   })
   it('左右塞影响碰库反弹', () => {
     const out = [-1, 1].map((side) => {

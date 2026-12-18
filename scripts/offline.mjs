@@ -1,7 +1,8 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 const read = (name) => readFile(name, 'utf8')
-let html = await read('dist/index.html')
+// Vite can leave a doubled CR where it moves the entry script on Windows.
+let html = (await read('dist/index.html')).replace(/\r+\n/g, '\n')
 const bundle = html.match(/<script [^>]*src="\.\/(assets\/[^"]+\.js)"[^>]*><\/script>/)
 const sheet = html.match(/<link rel="stylesheet" [^>]*href="\.\/(assets\/[^"]+\.css)"[^>]*>/)
 assert(

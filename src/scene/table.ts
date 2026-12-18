@@ -118,11 +118,10 @@ function roundedPocket(
   }
   frame.add(stitch)
 }
-export function table(size: Table) {
-  const mode = size === 'wide' ? 8 : size
+export function table(mode: Table) {
   const group = new T.Group()
-  const { pockets, rails } = geometry(size),
-    t = spec[size],
+  const { pockets, rails } = geometry(mode),
+    t = spec[mode],
     W = X + t.rail,
     L = Z + t.end,
     H = t.height

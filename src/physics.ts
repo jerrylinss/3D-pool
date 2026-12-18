@@ -10,7 +10,7 @@ export const events = () => ({
   hitRail: false,
 })
 export type Events = ReturnType<typeof events>
-const tables = { 8: geometry(8), 9: geometry(9), wide: geometry('wide') }
+const tables = { 8: geometry(8), 9: geometry(9) }
 const dot = (x: number, z: number, p: Point) => x * p.x + z * p.z
 export function strike(
   b: Ball,
@@ -20,16 +20,21 @@ export function strike(
   top: number,
   lift: number,
 ) {
-  const v = (0.18 + power * 9.1) * Math.cos(lift) * Math.sqrt(1 - 0.22 * (side * side + top * top))
+  const speed = (0.18 + power * 9.1) * Math.sqrt(1 - 0.22 * (side * side + top * top))
+  const v = speed * Math.cos(lift)
   const yaw = angle - 0.018 * side
-  b.vx = v * Math.sin(yaw)
-  b.vz = -v * Math.cos(yaw)
-  // Normal rail clearance can add a few degrees. Keep flat strokes gentle,
-  // then smoothly restore full draw/follow as the player raises the butt.
+  const sin = Math.sin(yaw),
+    cos = Math.cos(yaw)
+  b.vx = v * sin
+  b.vz = -v * cos
+  // Only translation loses the vertical impulse to the bed. Resolve
+  // contact torque in the inclined cue frame before cloth friction:
+  // as the butt rises, side spin becomes horizontal roll (massé).
   const t = clamp(((lift * 180) / Math.PI - 5) / 13, 0, 1)
-  const spin = top * (1 + 0.25 * t * t * (3 - 2 * t))
-  b.wx = (spin * b.vz) / R
-  b.wz = (-spin * b.vx) / R
+  const follow = (top * (1 + 0.25 * t * t * (3 - 2 * t)) * speed) / R
+  const curve = (1.25 * side * speed * Math.sin(lift)) / R
+  b.wx = -follow * cos + curve * sin
+  b.wz = -follow * sin - curve * cos
   b.wy = (1.25 * side * v) / R
 }
 function friction(b: Ball, dt: number) {
@@ -91,6 +96,11 @@ function splitImpact(balls: Ball[], a: Ball, hit: Sound) {
   a.vz -= b.vz + c.vz
   hit('ball', Math.max(u, v), a.x, a.z)
 }
+export function contactImpulse(normalSpeed: number, tangentSpeed: number) {
+  const impulse = (normalSpeed * (1 + restitution)) / 2
+  const tangent = clamp(tangentSpeed / 7, -0.045 * impulse, 0.045 * impulse)
+  return { impulse, tangent }
+}
 function collide(a: Ball, b: Ball, e: Events, hit: Sound) {
   const dx = b.x - a.x,
     dz = b.z - a.z
@@ -108,8 +118,7 @@ function collide(a: Ball, b: Ball, e: Events, hit: Sound) {
     v = vx * nx + vz * nz
   if (v <= 0) return
   if (!e.first && (a.id === 0 || b.id === 0)) e.first = a.id || b.id
-  const impulse = (v * (1 + restitution)) / 2,
-    tangent = clamp((vz * nx - vx * nz - R * (a.wy + b.wy)) / 7, -0.045 * impulse, 0.045 * impulse)
+  const { impulse, tangent } = contactImpulse(v, vz * nx - vx * nz - R * (a.wy + b.wy))
   const ix = nx * impulse - nz * tangent,
     iz = nz * impulse + nx * tangent
   a.vx -= ix
@@ -125,11 +134,23 @@ export type Sound = (
   speed: number,
   x: number,
   z: number,
+  pottedId?: number,
 ) => void
-function sink(b: Ball, e: Events, hit: Sound) {
+function sink(b: Ball, e: Events, hit: Sound, pocket: Point) {
   b.down = 0.001
   e.pots.push(b.id)
-  hit('pot', Math.hypot(b.vx, b.vz), b.x, b.z)
+  hit('pot', Math.hypot(b.vx, b.vz), pocket.x, pocket.z, b.id)
+}
+// Inward cushion normal. The planner uses the same loss of normal and
+// tangential speed for one-cushion escapes as the collision solver.
+export function railRebound(vx: number, vz: number, wy: number, nx: number, nz: number) {
+  const v = -nx * vx - nz * vz
+  const side = clamp((nz * vx - nx * vz - wy * R) * 0.24, -0.2 * v, 0.2 * v)
+  return {
+    x: vx + (1.81 * v * nx - side * nz),
+    z: vz + (1.81 * v * nz + side * nx),
+    side,
+  }
 }
 function edges(b: Ball, mode: Table, e: Events, hit: Sound, dt: number) {
   if (Math.abs(b.x) < X - R && Math.abs(b.z) < Z - R) return
@@ -145,7 +166,7 @@ function edges(b: Ball, mode: Table, e: Events, hit: Sound, dt: number) {
       (prev.x - p.x) ** 2 + (prev.z - p.z) ** 2 > p.capture ** 2 &&
       trace(prev, { x: b.vx / speed, z: b.vz / speed }, [], mode).id === -2
     )
-      return sink(b, e, hit)
+      return sink(b, e, hit, p)
   }
   // A curved lip is one continuous cushion. Resolve only its closest
   // point so neighbouring samples cannot apply multiple impulses.
@@ -176,10 +197,10 @@ function edges(b: Ball, mode: Table, e: Events, hit: Sound, dt: number) {
     b.z += nz * (R - d)
     const v = -nx * b.vx - nz * b.vz
     if (v <= 0) continue
-    const side = clamp((nz * b.vx - nx * b.vz - b.wy * R) * 0.24, -0.2 * v, 0.2 * v)
-    b.vx += 1.81 * v * nx - side * nz
-    b.vz += 1.81 * v * nz + side * nx
-    b.wy += (side * 2.5) / R
+    const rebound = railRebound(b.vx, b.vz, b.wy, nx, nz)
+    b.vx = rebound.x
+    b.vz = rebound.z
+    b.wy += (rebound.side * 2.5) / R
     if (e.first) {
       e.hitRail = true
       if (b.id) e.rails.add(b.id)
@@ -190,7 +211,7 @@ function edges(b: Ball, mode: Table, e: Events, hit: Sound, dt: number) {
   // visible mouth alone does not count as falling in.
   for (const p of pockets) {
     if ((b.x - p.x) ** 2 + (b.z - p.z) ** 2 < p.capture ** 2) {
-      return sink(b, e, hit)
+      return sink(b, e, hit, p)
     }
   }
 }

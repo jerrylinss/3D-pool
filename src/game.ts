@@ -29,7 +29,6 @@ export type Setup = {
   opponent: 'local' | 'bot' | 'practice'
   difficulty: Difficulty
   chase: Chase
-  wide: boolean
 }
 
 export function breakRails(count: number) {
@@ -38,12 +37,11 @@ export function breakRails(count: number) {
 
 export class Match {
   mode: GameMode = 8
-  wide = false
   chase = { ...defaultChase }
   run: 'break' | 'one' | 'other' = 'break'
   bot: Difficulty | null = null
   get table(): Table {
-    return this.mode === 9 ? 9 : this.wide ? 'wide' : 8
+    return this.mode === 9 ? 9 : 8
   }
   get computerTurn() {
     return !!this.bot && this.turn === 1 && this.winner < 0
@@ -104,7 +102,6 @@ export class Match {
       score,
       turn,
       breaker: turn,
-      wide: this.wide,
       chase: { ...this.chase },
       bot: practice ? null : this.bot,
       balls: rack(mode, this.chase.count, random),

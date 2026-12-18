@@ -6,8 +6,18 @@ import { trace, STEP } from '../physics'
 import { mesh, table, cue } from './table'
 import { room } from './room'
 import { shadow, sphereSkin, studio } from './materials'
+import { pocketStars } from './stars'
 
-import { CameraRig, DEFAULT_PITCH, DEFAULT_ORBIT_PITCH, aimLens, aimPose } from './camera'
+import {
+  CameraRig,
+  DEFAULT_PITCH,
+  DEFAULT_ORBIT_PITCH,
+  aimLens,
+  aimPose,
+  orbitDistance,
+  orbitPan,
+  orbitPose,
+} from './camera'
 export function controls() {
   return {
     angle: 0,
@@ -23,11 +33,11 @@ export function controls() {
     power: 0,
     spin: { x: 0, z: 0 },
     guide: 0,
-    quality: 1,
+    quality: 2,
     dragging: false,
     swing: 'idle' as 'idle' | 'draw' | 'armed' | 'hit',
     back: 0,
-    moveX: 0,
+    focus: { x: 0, z: 0 },
     moveZ: 0,
   }
 }
@@ -52,6 +62,7 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
   })
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(43, 1, 0.008, 24)
+  const stars = pocketStars(scene)
   scene.background = new T.Color(0x100e0d)
   scene.environment = studio()
   scene.environmentIntensity = 0.42
@@ -63,23 +74,40 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
   const light = new T.PointLight(0xfff6ed, 1.6, 2.55)
   light.position.y = 1.48
   const stick = cue()
+  // From both shooting cameras the cue is in front of the table.
+  // Give it its own depth range so a level shaft drawn across a raised
+  // rail or pocket rim remains continuous, including on the backswing.
+  stick.renderOrder = 1
   // A raised butt can pass directly through the line of sight. Fade only
   // the near part of the shaft without moving the player's eye or the tip.
   const fadeDepth = { value: 0 }
+  const shaftFade = { value: 0 }
   stick.traverse((part) => {
     if (!(part instanceof T.Mesh)) return
     const material = part.material as T.MeshStandardMaterial
     material.transparent = true
     material.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+         gl_Position.z = 0.5 * (gl_Position.z - gl_Position.w);`,
+      )
       shader.uniforms.cueFadeDepth = fadeDepth
+      shader.uniforms.cueTip = { value: stick.position }
+      shader.uniforms.shaftFade = shaftFade
       shader.fragmentShader =
-        'uniform float cueFadeDepth;\n' +
+        'uniform float cueFadeDepth, shaftFade; uniform vec3 cueTip;\n' +
         shader.fragmentShader.replace(
           '#include <opaque_fragment>',
           `if(cueFadeDepth>0.0){
           float visible=smoothstep(cueFadeDepth*.72,cueFadeDepth,vViewPosition.z);
           if(visible<.001)discard;
           diffuseColor.a*=visible;
+        }
+        if(shaftFade>0.0){
+          vec3 tipView=(viewMatrix*vec4(cueTip,1.0)).xyz;
+          float along=length(vViewPosition+tipView);
+          diffuseColor.a*=1.0-shaftFade*smoothstep(.04,.14,along);
         }
         #include <opaque_fragment>`,
         )
@@ -230,19 +258,13 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
       eye.set(0, dist, 0)
       look.set(0, 0, 0)
     } else if (orbit) {
-      const angle = c.orbit
-      const d = clamp((2.74 + c.moveZ) * c.zoom * Math.sqrt(narrow), 1.09, 3.52)
-      eye.set(-Math.sin(angle) * d, 0, Math.cos(angle) * d)
-      look.set(c.moveX * Math.cos(angle), 0, c.moveX * Math.sin(angle))
+      const d = orbitDistance(c.moveZ, c.zoom, narrow)
+      orbitPose(c.focus, c.orbit, c.orbitPitch, d, eye, look)
     } else {
       aimPose(b, a, c.pitch, c.zoom, narrow, eye, look)
     }
     eye.x = clamp(eye.x, -3.45, 3.45)
     eye.z = clamp(eye.z, -3.19, 3.19)
-    if (orbit && !top) {
-      const distance = eye.distanceTo(look)
-      eye.y = Math.min(2.12, distance * Math.tan(T.MathUtils.degToRad(c.orbitPitch)))
-    }
     if (top) up.set(camera.aspect > 1.15 ? -1 : 0, 0, camera.aspect > 1.15 ? 0 : -1)
     else up.set(0, 1, 0)
     rig.update(
@@ -265,10 +287,11 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
       stick.rotation.order = 'YXZ'
       stick.rotation.y = -a
       stick.rotation.x = (-pose.lift * Math.PI) / 180
+      shaftFade.value = 0.75 * T.MathUtils.smoothstep(pose.lift - (top ? 76 : c.pitch), 0, 8)
       fadeDepth.value = top
         ? 0
         : camera.position.distanceTo(stick.position) *
-          (1 - T.MathUtils.smoothstep(c.pitch - pose.lift, 1, 7))
+          (1 - T.MathUtils.smoothstep(Math.abs(c.pitch - pose.lift), 1, 7))
     }
     guides.forEach((l) => (l.visible = false))
     ring.visible = false
@@ -296,12 +319,15 @@ export function createView(canvas: HTMLCanvasElement, game: Match, c: Controls) 
         line(2, p, next)
       }
     }
+    stars.update(dt, camera, height)
     renderer.render(scene, camera)
   }
   return {
+    stars,
     rotate,
     frame,
     pick,
+    startPan: () => orbitPan(c.focus, eye, look, camera.fov, height),
     strokeAxis() {
       const tip = stick.position.clone().project(camera)
       const butt = stick.localToWorld(new T.Vector3(0, 0, 1)).project(camera)

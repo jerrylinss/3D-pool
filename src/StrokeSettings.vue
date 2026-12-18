@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
 import { usePlay } from './play'
 import { defaultTuning, tuningFields, strokePower, SpeedWindow, MAX_DRAG } from './stroke'
 
 defineProps<{ live?: boolean }>()
 const s = usePlay()
-const selected = ref('distance')
-const device = ref<'touch' | 'mouse'>(s.touch ? 'touch' : 'mouse')
+const device = computed(() => (s.touch ? 'touch' : 'mouse'))
 const profile = computed(() => s.tuning[device.value])
 function preview(ms: number) {
   // A repeatable example with a faster finish than start.
@@ -19,22 +18,11 @@ function preview(ms: number) {
 }
 </script>
 <template>
-  <h2 v-if="!live">运杆调校</h2>
-  <div class="profiles">
-    <button :aria-pressed="device === 'mouse'" @click="device = 'mouse'">鼠标</button>
-    <button :aria-pressed="device === 'touch'" @click="device = 'touch'">触屏</button>
-  </div>
+  <h2 v-if="!live">{{ s.touch ? '触屏' : '鼠标' }}运杆调校</h2>
   <p v-if="!live" class="stroke-help">
-    两端分别保存。减少「距离影响」可让短杆更有力。提高「用时影响」会减弱慢杆，缩短测速时长会更看重最后的加速。
+    减少「距离影响」可让短杆更有力。提高「用时影响」会减弱慢杆，缩短测速时长会更看重最后的加速。
   </p>
-  <select v-if="live" class="param" aria-label="选择调校参数" v-model="selected">
-    <option v-for="[key, name] in tuningFields" :key="key" :value="key">{{ name }}</option>
-  </select>
-  <label
-    v-for="[key, name, min, max, step, unit] in tuningFields"
-    :key="key"
-    :class="{ selected: key === selected }"
-  >
+  <label v-for="[key, name, min, max, step, unit] in tuningFields" :key="key">
     <span>{{ name }}</span>
     <input
       type="range"
@@ -59,35 +47,10 @@ function preview(ms: number) {
 </template>
 
 <style scoped>
-.param {
-  display: none;
-}
-@media (max-width: 750px), (max-height: 590px) {
-  .param {
-    display: block;
-    width: 100%;
-    margin: 6px 0 0;
-    font-size: 14px;
-  }
-  .param ~ label:not(.selected),
-  .param ~ label span {
-    display: none;
-  }
-}
-.profiles,
 .preview div {
   display: flex;
   gap: 8px;
   justify-content: space-between;
-}
-.profiles button[aria-pressed='true'] {
-  background: #f3cd8724;
-  color: var(--gold);
-  border-color: var(--gold);
-}
-.dialog .profiles button {
-  margin: 0;
-  height: 38px;
 }
 label span {
   width: 6.5em;

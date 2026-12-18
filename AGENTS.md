@@ -36,14 +36,14 @@ npm.cmd --version
 npm.cmd run dev -- --host 127.0.0.1 --port 5186 --strictPort
 ```
 
-访问 [http://127.0.0.1:5186/](http://127.0.0.1:5186/)。已安装依赖时也可运行 `.\start.cmd`，脚本优先使用 `%NVM_HOME%\v22.12.0` 并打开浏览器。脚本未设严格端口，端口冲突时以 Vite 输出为准。
+默认用 npm 启动项目供用户试玩，验证页面可访问后保留服务运行。访问 [http://127.0.0.1:5186/](http://127.0.0.1:5186/)。已安装依赖时也可运行 `.\start.cmd`，脚本优先使用 `%NVM_HOME%\v22.12.0` 并打开浏览器。脚本未设严格端口，端口冲突时以 Vite 输出为准。
 
 ## 代码与验证
 
 - Vue 3、Pinia、TypeScript 严格模式、Three.js、Vite。入口和界面在 `src/main.ts`、`src/*.vue`、`src/style.css`，玩法和人机策略在 `src/*.ts`，渲染在 `src/scene/`，内联台球录音在 `src/audio/`，其他静态资源在 `public/`，测试在 `tests/`。
 - 沿用 Vue `<script setup lang="ts">` 和 ES 模块。遵循 Prettier 配置，单引号、无行尾分号、行宽 100。物理和规则应能独立于 DOM 测试，勿在界面中重复实现。
-- 逻辑改动补相应 Vitest 用例，运行 `npm.cmd test` 和 `npm.cmd run build`。交互或渲染改动按端运行 `npm.cmd run test:browser`、`npm.cmd run test:mobile`。两者会重新构建，使用本机 Chrome 或设置 `BROWSER_CHANNEL=msedge` 使用 Edge。桌面测试临时预览端口为 4186。
-- 构建会重写受 Git 跟踪的离线文件 `菜鸟桌球.html`，勿手改。仅改文档时无需构建。勿提交 `dist/`、`.qa/` 或 `node_modules/`。
+- 逻辑改动补相应 Vitest 用例，运行 `npm.cmd test` 和 `npm.cmd run build`。交互或渲染改动按端运行 `npm.cmd run test:browser`、`npm.cmd run test:mobile`。两者会重新构建，使用本机 Chrome 或设置 `BROWSER_CHANNEL=msedge` 使用 Edge。桌面、手机测试分别使用 4186、4187 临时端口预览网页构建。
+- 常规构建只生成 `dist/`。仅在用户明确需要更新离线版时运行 `npm.cmd run build:offline`，它会重写受 Git 跟踪的 `菜鸟桌球.html`，勿手改。仅改文档时无需构建。勿提交 `dist/`、`.qa/` 或 `node_modules/`。
 
 ## Git 提交说明
 

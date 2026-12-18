@@ -44,6 +44,8 @@ const {
   begin,
   reset,
   toggleStroke,
+  editSpin,
+  placing,
   placementError,
   clearPlacement,
   confirmPlacement,
@@ -52,7 +54,6 @@ const {
   previousShot,
   trial,
   cycleGuide,
-  spin,
   changeView,
   recenter,
   cancel,
@@ -101,22 +102,25 @@ function accept(pass: boolean) {
 const touchKeys = [
   ['单指拖动', '旋转瞄准'],
   ['双指捏合', '缩放瞄准或观察视角'],
+  ['双指同向拖动', '观察时平移'],
   ['轻点「微调」', '切换精细瞄准'],
-  ['先点台面，再点「确认摆放」', '摆放自由球'],
+  ['拖动选位，再点「确认摆放」', '摆放自由球'],
   ['轻点「运杆」', '锁定方向'],
   ['后拉再推回起点', '按距离和速度击球'],
   ['轻点「取消」', '返回瞄准'],
-  ['点左下母球再点选或拖动', '调整打点'],
+  ['按住左下母球拖动', '直接调打点'],
+  ['轻点左下母球', '放大精调打点和仰角'],
   ['轻点「回正」', '重置视角和打点'],
-  ['点左下母球后拖动滑块', '球杆仰角'],
   ['点「辅助」', '切换瞄准线'],
 ]
 const keys = [
+  ['拖动选位，再点「确认摆放」', '摆放自由球'],
   ['左键上下左右拖动', '旋转瞄准镜头'],
   ['按住空格 / 点运杆', '锁定方向，进入运杆'],
   ['左键后拉再前推', '距离和速度决定力度'],
   ['松开空格 / Esc', '取消未击出的运杆'],
-  ['按住右键上下拖动', '只调整俯仰'],
+  ['按住右键上下拖动', '瞄准时只调俯仰'],
+  ['右键拖动 / 方向键', '观察时平移'],
   ['Shift + 拖动', '精细瞄准'],
   ['右键单击 / C', '切换自由观察'],
   ['W A S D', '观察时移动，瞄准时调整视角'],
@@ -230,15 +234,15 @@ const keys = [
         <template v-if="placementError"
           >位置不可用，请避开其他球和库边{{ g.hand === 'head' ? '，选在开球线后' : '' }}</template
         >
-        <template v-else-if="c.placement">可点台面更换位置</template>
+        <template v-else-if="c.placement">拖动调整位置，松开后确认摆放</template>
         <template v-else
           >{{ g.message }}　{{
-            g.hand === 'head' ? '点开球线后方选位' : '点台面选择自由球位置'
+            g.hand === 'head' ? '在开球线后拖动选位' : '拖动选择自由球位置'
           }}</template
         >
       </div>
       <div class="notice" v-else-if="c.view === 'orbit'">
-        {{ s.touch ? '单指环视 · 双指缩放' : '自由观察　·　WASD 移动，拖动环视，右键返回' }}
+        {{ s.touch ? '单指环视 · 双指平移或缩放' : '自由观察　·　右键拖动平移，单击返回' }}
       </div>
       <template v-else>
         <div class="notice" v-if="g.message">{{ g.message }}</div>
@@ -261,12 +265,14 @@ const keys = [
     </div>
 
     <section
-      v-if="s.touch && g.hand && !g.choice && !g.computerTurn && !g.moving && !s.panel"
+      v-if="g.hand && !g.choice && !g.computerTurn && !g.moving && !s.panel"
       class="placement-actions glass"
       aria-label="摆放母球"
     >
-      <button class="gold" :disabled="!c.placement" @click="confirmPlacement">确认摆放</button>
-      <button :disabled="!c.placement" @click="clearPlacement">重选</button>
+      <button class="gold" :disabled="placing || !c.placement" @click="confirmPlacement">
+        确认摆放
+      </button>
+      <button :disabled="placing || !c.placement" @click="clearPlacement">重选</button>
     </section>
     <div v-if="g.moving && c.swing === 'hit'" class="status feedback">
       <div class="notice">出杆力度 {{ c.power }}%</div>
@@ -329,14 +335,16 @@ const keys = [
       <kbd v-if="!s.touch">G</kbd>
     </button>
     <footer v-if="!disabled">
-      <div class="english" :inert="locked">
+      <div class="english" :inert="c.delivering">
         <SpinDial
+          compact
           aria-label="调整击球点"
           aria-haspopup="dialog"
           :requested="c.spin"
           :actual="contactSpin"
           :adjusted="raisedPoint"
-          @click="menu('spin')"
+          @pick="c.spin = $event"
+          @expand="editSpin"
         />
         <div>
           <small>{{ raisedPoint ? '实际击球点' : '击球点' }}</small>
@@ -369,7 +377,7 @@ const keys = [
           <span v-if="!c.delivering">Esc 取消</span>
         </template>
         <template v-else-if="c.view === 'orbit'"
-          ><span><Mouse />拖动环视</span><span>滚轮缩放</span></template
+          ><span><Mouse />左键环视</span><span>滚轮缩放</span><span>方向键平移</span></template
         >
         <template v-else>
           <span><MoveHorizontal />{{ c.view === 'aim' ? '拖动旋转' : '拖动瞄准' }}</span>
@@ -428,8 +436,7 @@ const keys = [
           :requested="c.spin"
           :actual="contactSpin"
           :adjusted="raisedPoint"
-          @pointerdown="spin"
-          @pointermove="spin"
+          @pick="c.spin = $event"
           @dblclick="c.spin = { x: 0, z: 0 }"
         />
         <p v-if="raisedPoint">空心圈为原选位置，红点为避让后的打点</p>
@@ -437,6 +444,7 @@ const keys = [
           {{ pose.blocker ? '避让 ' + pose.blocker + ' 号' : '自动避库' }}，实际仰角
           {{ Math.round(pose.lift) }}°，打点不变
         </p>
+        <p v-else-if="c.lift >= 45">扎杆时左右偏移打点可打出弧线</p>
         <p v-else>在母球上点选或拖动红点</p>
         <label class="lift">
           仰角 {{ Math.round(c.lift) }}°
@@ -487,17 +495,8 @@ const keys = [
               <option :value="true">旧版 · 上滑抬高瞄准</option>
             </select></label
           >
-          <label v-if="g.mode !== 9"
-            >中式袋口<select v-model="s.setup.wide" aria-label="中式袋口">
-              <option :value="false">标准 · 85 mm</option>
-              <option :value="true">宽袋 · 96 mm</option>
-            </select></label
-          >
-          <p v-if="g.mode !== 9 && s.setup.wide !== g.wide" class="stroke-help">
-            新袋口从下一局或重新开局起生效。
-          </p>
           <label
-            >画面精度<select v-model.number="c.quality">
+            >画面精度<select v-model.number="c.quality" aria-label="画面精度">
               <option value="0">流畅</option>
               <option value="1">标准</option>
               <option value="2">高清</option>

@@ -1,4 +1,4 @@
-import { geometry, spec, R, clamp, type Table, type Point, type Ball } from './model'
+import { geometry, spec, D, R, clamp, type Table, type Point, type Ball } from './model'
 import { MAX_DRAW_LENGTH, REST_GAP } from './stroke'
 
 // Rendering and the swept clearance envelope share the same dimensions.
@@ -16,10 +16,9 @@ const tipRadius = 0.00645,
   taper = 0.012
 const offset = R / 2
 export const DEFAULT_LIFT = 0
-export const MAX_MANUAL_LIFT = 18
-const maxLift = 26
+export const MAX_MANUAL_LIFT = 89
 const rad = Math.PI / 180
-const minReach = R * Math.cos((30 + maxLift) * rad)
+const bridgeAngle = 14 * rad
 
 // Close the rubber chains around the back of each pocket. This leaves the
 // throat open but includes the leather and wooden frame behind it.
@@ -45,7 +44,7 @@ function boundaries(mode: Table) {
     }),
   )
 }
-const edges = { 8: boundaries(8), 9: boundaries(9), wide: boundaries('wide') }
+const edges = { 8: boundaries(8), 9: boundaries(9) }
 
 // Sweep a widening disk along the shaft. Test the line faces and round
 // end caps analytically, including glancing contact with a pocket jaw.
@@ -97,84 +96,57 @@ export function resolveCue(
       z = b.z - white.z
     const along = x * back.x + z * back.z
     const across = x * right.x + z * right.z
-    if (along <= 0 || along > maxReach + R || Math.abs(across) > R + 0.018 + offset) return []
+    if (along <= 0 || along > 3 * D || Math.abs(across) > R + 0.018 + offset) return []
     // A section touching this ball can be at most one combined radius
     // behind its projection. Bound the shaft thickness over the whole stroke.
     const radius = R + Math.min(0.017, tipRadius + taper * (along + R + 0.017)) + 0.0005
     return [{ id: b.id, along, across, radius }]
   })
   const height = spec[mode].height + (mode !== 9 ? 0.0015 : 0.003)
-  const distanceFor = (side: number) =>
-    Math.max(
-      minReach,
-      railDistance(
-        mode,
-        {
-          x: white.x + right.x * side * offset,
-          z: white.z + right.z * side * offset,
-        },
-        back,
-      ),
+  // A nearby cushion limits how low the bridge can address the ball.
+  // Use the projection of the bridge to constrain the tip only. Moving
+  // the tip keeps the whole shaft parallel at the selected inclination.
+  function railTop(side: number, lift: number) {
+    const d = railDistance(
+      mode,
+      { x: white.x + right.x * side * offset, z: white.z + right.z * side * offset },
+      back,
     )
-  // At horizontal distance d, the centreline is R + top/cos(a) + d*tan(a).
-  // Its rise exceeds the shaft taper, so the first crossing is limiting,
-  // even when the stick slides back and forth along this axis.
-  function requiredTop(side: number, d: number, lift: number) {
-    const a = lift * rad
-    // When the entire cue stays on the bed, a level stroke needs no rail clearance.
-    let top =
-      d >= maxReach
-        ? -Infinity
-        : ((height + tipRadius + taper * d - R) * Math.cos(a) - d * Math.sin(a)) / offset
-    let blocker = 0
-    // In the plane normal to the shaft, a sphere excludes a disk.
-    // Its centre is below the shaft by along*sin(a) plus the chosen offset.
-    for (const b of obstacles) {
-      const clearance = b.radius ** 2 - (b.across - side * offset) ** 2
-      if (clearance <= 0) continue
-      const min = (Math.sqrt(clearance) - b.along * Math.sin(a)) / offset
-      if (min > top) {
-        top = min
-        blocker = b.id
-      }
-    }
-    return { top, blocker }
+    const a = Math.max(bridgeAngle, lift * rad)
+    return Math.min(
+      1,
+      ((height + tipRadius + taper * d - R) * Math.cos(a) - d * Math.sin(a)) / offset,
+    )
   }
-  let side = requested.x
-  let distance = distanceFor(side)
-  let lift = requestedLift
   const limit = (x: number) => Math.sqrt(Math.max(0, 1 - x * x))
-  const initial = requiredTop(side, distance, lift)
-  if (initial.top > requested.z) {
-    // If the desired side spin cannot clear the obstruction even at maximum
-    // elevation, keep the closest feasible offset towards the centre.
-    if (requiredTop(side, distance, maxLift).top > limit(side)) {
-      let ok = 0,
-        blocked = side
-      for (let i = 0; i < 16; i++) {
-        const mid = (ok + blocked) / 2
-        if (requiredTop(mid, distanceFor(mid), maxLift).top <= limit(mid)) ok = mid
-        else blocked = mid
-      }
-      side = ok
-      distance = distanceFor(side)
-    }
-    const target = clamp(
-      requested.z,
-      Math.min(requiredTop(side, distance, 14).top, limit(side)),
-      limit(side),
-    )
-    let low = lift,
-      high = maxLift
+  let side = requested.x
+  let lift = clamp(requestedLift, DEFAULT_LIFT, MAX_MANUAL_LIFT)
+  let floor = railTop(side, lift)
+  if (floor > limit(side)) {
+    // Retain as much side as the circular contact area allows.
+    let ok = 0,
+      blocked = side
     for (let i = 0; i < 16; i++) {
-      const mid = (low + high) / 2
-      if (requiredTop(side, distance, mid).top > target) low = mid
-      else high = mid
+      const mid = (ok + blocked) / 2
+      if (railTop(mid, lift) <= limit(mid)) ok = mid
+      else blocked = mid
     }
-    lift = high
+    side = ok
+    floor = railTop(side, lift)
   }
-  const final = requiredTop(side, distance, lift)
-  const top = clamp(Math.max(requested.z, final.top), -limit(side), limit(side))
+  let top = clamp(Math.max(requested.z, floor), -limit(side), limit(side))
+  let blocker = 0
+  // In the plane normal to the shaft a ball excludes a disk. The
+  // vertical separation there is top * offset + along * sin(lift).
+  for (const b of obstacles) {
+    const clearance = b.radius ** 2 - (b.across - side * offset) ** 2
+    if (clearance <= 0) continue
+    const required = (Math.sqrt(clearance) - top * offset) / b.along
+    if (required <= Math.sin(lift * rad)) continue
+    lift = Math.min(MAX_MANUAL_LIFT, Math.asin(Math.min(1, required)) / rad)
+    blocker = b.id
+    top = Math.max(top, (Math.sqrt(clearance) - b.along * Math.sin(lift * rad)) / offset)
+  }
   const spin = { x: side, z: top }
   const lateral = side * offset,
     vertical = top * offset
@@ -194,7 +166,7 @@ export function resolveCue(
     back,
     cos,
     sin,
-    blocker: initial.top > requested.z ? final.blocker || initial.blocker : 0,
+    blocker,
     adjusted: lift > requestedLift + 0.001 || top > requested.z + 0.0001 || side !== requested.x,
   }
 }

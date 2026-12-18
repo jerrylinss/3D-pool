@@ -1,12 +1,15 @@
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
-import { pathToFileURL } from 'node:url'
+import { preview } from 'vite'
 
 const browser = await chromium.launch({
   channel: process.env.BROWSER_CHANNEL || 'chrome',
   args: ['--enable-unsafe-swiftshader'],
 })
+const server = process.argv[2]
+  ? null
+  : await preview({ preview: { host: '127.0.0.1', port: 4187 } })
 try {
   await mkdir('.qa', { recursive: true })
   const p = await browser.newPage({
@@ -28,6 +31,18 @@ try {
       touchPoints: points.map(([x, y], id) => ({ x, y, id })),
     })
   const tap = (selector) => p.locator(selector).first().tap()
+  async function quickSpin() {
+    const dial = await p.locator('.english .dial').boundingBox()
+    const x = dial.x + dial.width / 2,
+      y = dial.y + dial.height / 2
+    await fingers('touchStart', [x, y])
+    await fingers('touchMove', [x + 16, y - 12])
+    assert.match(await p.locator('.english strong').textContent(), /右塞高杆/)
+    await fingers('touchMove', [x - 14, y + 12])
+    await fingers('touchEnd')
+    assert.match(await p.locator('.english strong').textContent(), /左塞低杆/)
+    assert.equal(await p.locator('.spin-panel').count(), 0)
+  }
   const shot = async (name) => {
     await p.waitForTimeout(750)
     await p.screenshot({ path: '.qa/mobile-' + name + '.jpg', quality: 92, scale: 'css' })
@@ -59,9 +74,16 @@ try {
       assert.ok((await p.locator('.guide-switch').innerText()).includes(mode))
     }
     assert.equal(await p.locator('.lift').count(), 0)
+    await quickSpin()
+    await tap('.shot .gold')
+    await p.waitForSelector('.lock-notice')
+    await quickSpin()
+    await p.waitForSelector('.lock-notice')
     await tap('.english .dial')
+    assert.match(await p.locator('.spin-panel h2').innerText(), /左塞低杆/)
     const slider = p.getByLabel('球杆仰角')
     assert.equal(await slider.inputValue(), '0')
+    assert.equal(await slider.getAttribute('max'), '89')
     const range = await slider.boundingBox()
     await slider.tap({ position: { x: range.width * 0.85, y: 20 } })
     assert.ok(Number(await slider.inputValue()) > 10)
@@ -73,6 +95,8 @@ try {
     await shot('spin-' + p.viewportSize().width)
     await tap('.spin-panel .gold')
     assert.match(await p.locator('.english strong').innerText(), /右塞高杆/)
+    await p.waitForSelector('.lock-notice')
+    await tap('.shot .gold')
     await tap('.touch-tools button:nth-child(2)')
     assert.equal(await slider.count(), 0)
     await tap('.english .dial')
@@ -95,13 +119,17 @@ try {
     await p.touchscreen.tap(x, y)
     await p.touchscreen.tap(head ? 195 : 620, head ? 422 : 195)
     assert.ok(await confirm.isDisabled(), 'invalid placement must discard stale preview')
-    await p.touchscreen.tap(x, y)
+    await fingers('touchStart', head ? [195, 422] : [620, 195])
+    await fingers('touchMove', [x, y])
+    await p.waitForSelector('.notice:text("拖动调整位置")')
+    assert.ok(await confirm.isDisabled())
+    await fingers('touchEnd')
     await confirm.tap()
     await p.waitForSelector('canvas:not(.place)')
     await p.waitForSelector('.shot')
     await p.waitForTimeout(700)
   }
-  await p.goto(process.argv[2] || pathToFileURL('菜鸟桌球.html').href)
+  await p.goto(process.argv[2] || server.resolvedUrls.local[0])
   await p.waitForSelector('.lobby')
   await shot('lobby')
   await tap('[data-mode="chase"]')
@@ -117,6 +145,27 @@ try {
   await p.waitForSelector('main.touch footer')
   await shot('portrait')
   await layout()
+  await tap('[title="自由观察"]')
+  await p.waitForTimeout(500)
+  await fingers('touchStart', [182, 422], [208, 422])
+  await fingers('touchMove', [85, 422], [305, 422])
+  await fingers('touchEnd')
+  await shot('near')
+  const orbitCrop = () => p.screenshot({ clip: { x: 90, y: 210, width: 220, height: 320 } })
+  const center = await orbitCrop()
+  await fingers('touchStart', [110, 390], [240, 390])
+  await fingers('touchMove', [144, 555], [274, 555])
+  await fingers('touchEnd')
+  await shot('orbit-pan')
+  assert.ok(!center.equals(await orbitCrop()), 'two-finger translation should pan at fixed zoom')
+  await p.waitForSelector('[title="自由观察"].on')
+  await tap('[title="瞄准视角"]')
+  const small = await p.locator('.english .dial').boundingBox()
+  await fingers('touchStart', [small.x + 20, small.y + 25])
+  await p.waitForTimeout(380)
+  await fingers('touchEnd')
+  assert.equal(await p.locator('.spin-panel').count(), 0)
+  assert.equal(await p.locator('.english strong').textContent(), '中杆')
   await tap('.status button')
   await checkPlacement(195, 590, true)
   await checkShotControls()
@@ -155,9 +204,19 @@ try {
   await p.waitForSelector('.training')
   await tap('.training')
   await tap('.trial-actions button')
-  await p.getByLabel('选择调校参数').selectOption('time')
+  assert.equal(await p.locator('.trainer select').count(), 0)
+  assert.equal(await p.locator('.trainer input:visible').count(), 6)
+  assert.match(await p.locator('.handle').innerText(), /触屏/)
   await p.getByLabel('用时影响').fill('20')
   await shot('tune')
+  const saved = await p.evaluate(() => JSON.parse(localStorage.getItem('cainiao-pool.controls')))
+  assert.equal(saved.mouse.time, 15)
+  assert.equal(saved.touch.time, 20)
+  await quickSpin()
+  await tap('.english .dial')
+  await p.getByLabel('球杆仰角').fill('73')
+  const trialPoint = await p.locator('.spin-panel .dial i').last().getAttribute('style')
+  await tap('.spin-panel .gold')
   await tap('.shot button')
   await fingers('touchStart', [195, 480])
   await fingers('touchMove', [195, 630])
@@ -166,8 +225,16 @@ try {
   await p.waitForSelector('.reading')
   await tap('.trial-actions button')
   await p.waitForSelector('footer')
+  await tap('.english .dial')
+  assert.equal(await p.locator('.spin-panel .dial i').last().getAttribute('style'), trialPoint)
+  assert.equal(await p.getByLabel('球杆仰角').inputValue(), '73')
+  await tap('.spin-panel .gold')
   await tap('.trial-actions button:last-child')
   await tap('[aria-label="关闭调校"]')
+  await tap('.english .dial')
+  assert.match(await p.locator('.spin-panel h2').innerText(), /中杆/)
+  assert.equal(await p.getByLabel('球杆仰角').inputValue(), '0')
+  await tap('.spin-panel .gold')
   await tap('.shot button')
   await fingers('touchStart', [195, 520])
   await fingers('touchMove', [196, 642])
@@ -183,6 +250,7 @@ try {
   await tap('[data-mode="chase"]')
   await tap('[data-player="bot"]')
   await shot('chase-landscape')
+  assert.doesNotMatch(await p.locator('.setup').innerText(), /袋口|\d+ mm/)
   for (const selector of ['.values', '.launch', '.resume']) {
     const box = await p.locator(selector).boundingBox()
     assert.ok(box && box.y >= 0 && box.y + box.height <= 390, selector + ' outside landscape menu')
@@ -195,6 +263,8 @@ try {
   await tap('.training')
   await tap('.trial-actions button')
   await shot('tune-landscape')
+  await p.getByLabel('末段测速时长').scrollIntoViewIfNeeded()
+  assert.equal(await p.getByLabel('用时影响').inputValue(), '20')
   await tap('.trial-actions button:last-child')
   await tap('[aria-label="关闭调校"]')
   await p.setViewportSize({ width: 568, height: 320 })
@@ -203,6 +273,7 @@ try {
   await layout()
   await checkShotControls()
   await tap('[title="游戏设置"]')
+  assert.equal(await p.getByLabel('中式袋口').count(), 0)
   assert.equal(await p.locator('.dialog').getByLabel('球杆仰角').count(), 0)
   await p.getByRole('button', { name: '运杆调校' }).tap()
   assert.equal(await p.getByLabel('距离影响').inputValue(), '50')
@@ -233,4 +304,5 @@ try {
   console.log('Touch checks passed:', await browser.version(), p.url())
 } finally {
   await browser.close()
+  server?.httpServer.close()
 }

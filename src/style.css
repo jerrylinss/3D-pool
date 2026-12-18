@@ -825,8 +825,8 @@ main:not(.touch) .views button {
 }
 .placement-actions {
   position: absolute;
-  bottom: var(--bottom);
-  right: var(--right);
+  bottom: var(--bottom, var(--gap));
+  right: var(--right, var(--gap));
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -834,6 +834,7 @@ main:not(.touch) .views button {
   border-radius: 18px;
 }
 .placement-actions button {
+  min-width: 96px;
   min-height: 42px;
   font-size: 14px;
 }

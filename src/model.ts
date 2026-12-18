@@ -1,6 +1,6 @@
 export type Mode = 8 | 9
 export type GameMode = Mode | 'chase'
-export type Table = Mode | 'wide'
+export type Table = Mode
 export type Point = { x: number; z: number }
 export const X = 0.635,
   Z = 1.27,
@@ -8,13 +8,11 @@ export const X = 0.635,
   D = 2 * R
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
 export const spec = {
-  8: { corner: 0.085, side: 0.085, height: 0.042, rail: 0.145, end: 0.145 },
-  wide: { corner: 0.096, side: 0.096, height: 0.042, rail: 0.145, end: 0.145 },
+  8: { corner: 0.096, side: 0.096, height: 0.042, rail: 0.145, end: 0.145 },
   9: { corner: 0.115, side: 0.127, height: 0.0375, rail: 0.195, end: 0.17 },
 }
 export type Pocket = Point & { r: number; capture: number }
 export const backing = 0.048
-// Q8 Pro specifies the opening, but not the templates for the two jaw radii.
 // Construct tangent arcs and straight throats in the local rail frame (metres).
 function roundedJaws(t: (typeof spec)[8]) {
   const r = t.corner / 2,

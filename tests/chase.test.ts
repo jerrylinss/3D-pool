@@ -5,7 +5,6 @@ import { D, R, X, Z, rack, chaseCounts, type ChaseCount } from '../src/model'
 function chase(count: ChaseCount = 4) {
   const game = new Match()
   game.chase.count = count
-  game.wide = true
   game.reset('chase', false, false, () => 0.5)
   return game
 }
@@ -23,7 +22,7 @@ function visit(game: Match, first: number, ...pots: number[]) {
 describe('中式追分', () => {
   it.each(chaseCounts)('%i 球摆位紧贴无重叠，开球首碰 1 号', (count) => {
     const g = chase(count)
-    expect(g.table).toBe('wide')
+    expect(g.table).toBe(8)
     expect(g.legal()).toEqual([1])
     const targets = rack('chase', count).slice(1)
     expect(targets.map((b) => b.id).sort()).toEqual([

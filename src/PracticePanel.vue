@@ -47,7 +47,7 @@ onUnmounted(() => window.removeEventListener('resize', resetPosition))
   <aside ref="panel" class="trainer glass" aria-label="实时运杆调校" :style="pos">
     <div class="handle">
       <strong @pointerdown="grab" @pointermove="drag" title="拖动悬浮窗"
-        ><GripHorizontal :size="17" />运杆调校</strong
+        ><GripHorizontal :size="17" />{{ s.touch ? '触屏' : '鼠标' }}运杆调校</strong
       >
       <button :aria-label="collapsed ? '展开调校' : '收起调校'" @click="fold">
         <Plus v-if="collapsed" :size="16" /><Minus v-else :size="16" />
@@ -68,7 +68,7 @@ onUnmounted(() => window.removeEventListener('resize', resetPosition))
         </button>
       </div>
       <small>{{
-        s.game.testing ? '停稳后自动复位，参数即时生效' : '保留当前球局，试打固定直球'
+        s.game.testing ? '停稳后重摆，保留打点和仰角' : '保留当前球局，试打固定直球'
       }}</small>
       <StrokeSettings live />
     </div>
@@ -161,7 +161,7 @@ small {
 }
 @media (max-width: 750px), (max-height: 590px) {
   .trainer {
-    width: min(240px, 90vw);
+    width: min(290px, 90vw);
     top: calc(var(--top, 0px) + 90px);
     max-height: calc(100dvh - 106px);
   }
@@ -181,6 +181,9 @@ small {
   .options :deep(> button) {
     margin-top: 3px;
   }
+  .trainer :deep(label) {
+    height: 32px;
+  }
 }
 @media (orientation: portrait) and (max-width: 750px) {
   .trainer {
@@ -191,10 +194,14 @@ small {
 }
 @media (orientation: landscape) and (max-height: 590px) {
   .trainer {
-    width: min(240px, 40vw);
+    width: min(290px, 44vw);
     left: var(--left, var(--gap));
-    top: calc(var(--top, 0px) + 78px);
-    max-height: calc(100dvh - var(--top, 0px) - var(--bottom, 0px) - 150px);
+    top: calc(var(--top, 0px) + 42px);
+    max-height: calc(100dvh - var(--top, 0px) - var(--bottom, 0px) - 112px);
+  }
+  .trainer :deep(label) {
+    height: 30px;
+    font-size: 12px;
   }
 }
 </style>

@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc --noEmit && vite build && node scripts/offline.mjs",
+    "build": "vue-tsc --noEmit && vite build",
+    "build:offline": "npm run build && node scripts/offline.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:browser": "npm run build && node tests/browser.mjs",

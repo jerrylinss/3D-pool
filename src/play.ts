@@ -19,8 +19,15 @@ import { defineStore } from 'pinia'
 import { Match, defaultChase, type Setup } from './game'
 import { planShot, prepareTurn } from './bot'
 import { controls, createView } from './scene/view'
-import { DEFAULT_PITCH, DEFAULT_ORBIT_PITCH, MIN_PITCH, MAX_PITCH } from './scene/camera'
-import { clamp, type GameMode } from './model'
+import {
+  DEFAULT_PITCH,
+  DEFAULT_ORBIT_PITCH,
+  MIN_PITCH,
+  MAX_PITCH,
+  MIN_ORBIT_MOVE,
+  limitZoom,
+} from './scene/camera'
+import { clamp, type GameMode, type Point } from './model'
 import { STEP, type Sound } from './physics'
 
 export const usePlay = defineStore('play', () => {
@@ -39,17 +46,15 @@ export const usePlay = defineStore('play', () => {
     opponent: 'local',
     difficulty: 'normal',
     chase: { ...defaultChase },
-    wide: true,
   })
   const strokeMode = ref<StrokeMode>('swing')
-  const touch = ref(window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0)
+  const touch = ref(window.matchMedia('(pointer: coarse)').matches)
   const precise = ref(false)
   const tuning = reactive({ mouse: readTuning(false), touch: readTuning(true) })
   const oldVertical = ref(false)
   const tuningKey = 'cainiao-pool.controls'
   const storageKey = 'real-pool.stroke-mode'
   try {
-    if (localStorage.getItem('real-pool.pockets') === '85') setup.wide = false
     if (localStorage.getItem(storageKey) === 'release') strokeMode.value = 'release'
     const saved = JSON.parse(localStorage.getItem(tuningKey) || '{}')
     tuning.mouse = readTuning(false, saved?.mouse)
@@ -58,17 +63,6 @@ export const usePlay = defineStore('play', () => {
   } catch {
     /* The offline file can run without storage access. */
   }
-  watch(
-    () => setup.wide,
-    (wide) => {
-      if (game.opening && !game.moving && !c.delivering) game.wide = wide
-      try {
-        localStorage.setItem('real-pool.pockets', wide ? '96' : '85')
-      } catch {
-        /* session only */
-      }
-    },
-  )
   watch(
     [tuning, oldVertical],
     () => {
@@ -134,7 +128,7 @@ export function useControls() {
     startX = 0,
     pullAxis: { x: number; y: number } | null = null,
     pointer = -1,
-    drag: '' | 'aim' | 'power' | 'orbit' | 'spin' | 'right' | 'pitch' = '',
+    drag: '' | 'aim' | 'power' | 'orbit' | 'spin' | 'right' | 'pitch' | 'place' | 'pan' = '',
     stroke = new MouseStroke(),
     dirty = true,
     settle = 1
@@ -143,20 +137,27 @@ export function useControls() {
   const drawLength = ref(DRAW_LENGTH)
   const liveTuning = ref(false)
   const placementError = ref(false)
+  const placing = ref(false)
   const previousShot = ref<{ power: number; speed: number } | null>(null)
   let savedView: ReturnType<typeof controls> | undefined
   const fingers = new Map<number, { x: number; y: number }>()
+  let panFromStart: ((dx: number, dy: number) => Point) | undefined
   let pinchDistance = 0,
     pinchZoom = 1,
     scale = 1
   let pullStart = 0,
     lastDistance = 0
-  function spread() {
+  function twoFingers() {
     const [a, b] = [...fingers.values()]
-    return Math.max(8, Math.hypot(a.x - b.x, a.y - b.y))
+    return {
+      distance: Math.max(8, Math.hypot(a.x - b.x, a.y - b.y)),
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2,
+    }
   }
   const abort = new AbortController()
-  const hit: Sound = (kind, v, x, z) => {
+  const hit: Sound = (kind, v, x, z, pottedId) => {
+    if (kind === 'pot' && pottedId) view?.stars.burst(x, z)
     if (store.audio) fx.hit(kind, v, x, z, store.volume)
   }
   let botTime = 0
@@ -190,8 +191,8 @@ export function useControls() {
     previousShot.value = null
     store.precise = false
     botTime = 0
-    game.wide = store.setup.wide
     game.reset(mode, practice, next)
+    view?.stars.clear()
     Object.assign(c, controls(), { guide: c.guide, quality: c.quality })
     shotDelay = 0
     acc = 0
@@ -199,6 +200,8 @@ export function useControls() {
   }
   function stopPointer() {
     const id = pointer
+    placing.value = false
+    panFromStart = undefined
     pointer = -1
     drag = ''
     if (id >= 0 && canvas.value?.hasPointerCapture(id)) canvas.value.releasePointerCapture(id)
@@ -242,15 +245,27 @@ export function useControls() {
     if (c.locked) cancel()
     else lockAim()
   }
+  function editSpin() {
+    if (!ready()) return
+    // A second finger may open the dial during a pull. Discard the pull
+    // before releasing capture, keeping the locked aim for the next stroke.
+    stopPointer()
+    fingers.clear()
+    pinchDistance = 0
+    clearDraw()
+    keys.clear()
+    store.panel = 'spin'
+  }
   function cycleGuide() {
     if (ready() && !c.locked) c.guide = (c.guide + 1) % 3
   }
   function changeView(type: 'aim' | 'top' | 'orbit') {
     if (shotDelay) return
     cancel()
+    c.focus = { x: 0, z: 0 }
     if (type === 'orbit') {
       c.orbit = c.angle
-      c.moveZ = c.moveX = 0
+      c.moveZ = 0
     }
     c.view = type
     c.orbitPitch = DEFAULT_ORBIT_PITCH
@@ -263,7 +278,12 @@ export function useControls() {
       cancel()
       savedView = { ...c }
       previousShot.value = null
-      Object.assign(c, controls(), { guide: c.guide, quality: c.quality })
+      Object.assign(c, controls(), {
+        guide: c.guide,
+        quality: c.quality,
+        spin: c.spin,
+        lift: c.lift,
+      })
     } else if (!game.testing) return
     else if (action === 'leave') {
       game.leaveTest()
@@ -275,6 +295,7 @@ export function useControls() {
       game.resetTest()
       cancel()
     }
+    view?.stars.clear()
     if (game.testing) autoAim()
     acc = 0
   }
@@ -289,25 +310,31 @@ export function useControls() {
     const actual = pose.value
     if (!actual) return
     game.start(c.angle, strikePower(power, touch), actual.spin, (actual.lift * Math.PI) / 180)
+    // Repeat the requested stroke on the fixed drill, even on an early retry.
+    if (!game.testing) {
+      c.spin = { x: 0, z: 0 }
+      c.lift = DEFAULT_LIFT
+    }
     const white = game.balls[0]
     const speed = Math.hypot(white.vx, white.vz)
     if (game.practice) previousShot.value = { power, speed }
     hit('cue', speed, white.x, white.z)
   }
-  function spin(e: PointerEvent) {
-    if (store.panel !== 'spin' || !e.isPrimary) return
-    const el = e.currentTarget as HTMLElement
-    if (e.type === 'pointerdown') el.setPointerCapture(e.pointerId)
-    if (!el.hasPointerCapture(e.pointerId)) return
-    const r = el.getBoundingClientRect()
-    const x = (e.clientX - r.left - r.width / 2) / (0.36 * r.width),
-      z = (r.top + r.height / 2 - e.clientY) / (0.36 * r.height)
-    const l = Math.hypot(x, z),
-      k = l < 0.1 ? 0 : 1 / Math.max(l, 1)
-    c.spin = { x: x * k, z: z * k }
+  function previewPlacement(e: PointerEvent) {
+    const p = view?.pick(e.clientX, e.clientY)
+    c.placement = p && game.valid(p) ? { x: p.x, z: p.z } : null
+    placementError.value = !c.placement
   }
   function confirmPlacement() {
-    if (!c.placement || !game.hand || game.choice || game.computerTurn || store.panel || store.home)
+    if (
+      placing.value ||
+      !c.placement ||
+      !game.hand ||
+      game.choice ||
+      game.computerTurn ||
+      store.panel ||
+      store.home
+    )
       return
     if (!game.place(c.placement)) {
       c.placement = null
@@ -320,7 +347,6 @@ export function useControls() {
   function down(e: PointerEvent) {
     if (store.home || (game.computerTurn && !game.moving)) return
     if (e.pointerType === 'touch') {
-      store.touch = true
       if (!store.panel && !game.hand && !game.choice && game.winner < 0 && !shotDelay) {
         fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
         if (fingers.size > 1) {
@@ -333,7 +359,11 @@ export function useControls() {
           drag = ''
           pointer = -1
           canvas.value!.setPointerCapture(e.pointerId)
-          pinchDistance = spread()
+          const pair = twoFingers()
+          startX = pair.x
+          startY = pair.y
+          panFromStart = c.view === 'orbit' ? view!.startPan() : undefined
+          pinchDistance = pair.distance
           pinchZoom = c.zoom
           return
         }
@@ -345,10 +375,11 @@ export function useControls() {
       return
     }
     if (game.hand && !game.choice && e.button === 0) {
-      const p = view?.pick(e.clientX, e.clientY)
-      c.placement = p && game.valid(p) ? { x: p.x, z: p.z } : null
-      placementError.value = !c.placement
-      if (!store.touch) confirmPlacement()
+      pointer = e.pointerId
+      drag = 'place'
+      placing.value = true
+      canvas.value!.setPointerCapture(pointer)
+      previewPlacement(e)
       return
     }
     if (!ready() && !(game.moving && e.button === 0)) return
@@ -362,17 +393,23 @@ export function useControls() {
     startY = y = e.clientY
     pullAxis = null
     pointer = e.pointerId
+    if (c.view === 'orbit' && (e.button === 2 || e.shiftKey)) panFromStart = view!.startPan()
     if (e.button === 2) drag = 'right'
+    else if (c.view === 'orbit' && e.shiftKey) drag = 'pan'
     else if (game.moving || c.view === 'orbit') drag = 'orbit'
-    else if (c.locked) drag = 'power'
-    else drag = e.ctrlKey ? 'spin' : 'aim'
+    else if (e.ctrlKey) drag = 'spin'
+    else drag = c.locked ? 'power' : 'aim'
     canvas.value!.setPointerCapture(pointer)
   }
   function move(e: PointerEvent) {
-    if (fingers.has(e.pointerId) && pinchDistance) {
-      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-      if (fingers.size === 2 && !store.panel && !game.hand && c.view !== 'top')
-        c.zoom = clamp((pinchZoom * pinchDistance) / spread(), 0.55, 1.55)
+    if (pointer === e.pointerId && drag === 'place') return previewPlacement(e)
+    if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (pinchDistance && fingers.has(e.pointerId)) {
+      if (fingers.size === 2 && !store.panel && !game.hand && c.view !== 'top') {
+        const pair = twoFingers()
+        c.zoom = limitZoom((pinchZoom * pinchDistance) / pair.distance, c.view === 'orbit')
+        if (panFromStart) c.focus = panFromStart(pair.x - startX, pair.y - startY)
+      }
       return
     }
     if (pointer !== e.pointerId || (!ready() && !(game.moving && drag === 'orbit'))) return
@@ -380,6 +417,14 @@ export function useControls() {
     let dy = e.clientY - y
     x = e.clientX
     y = e.clientY
+    if (drag === 'right' && c.view === 'orbit') {
+      if (Math.hypot(x - startX, y - startY) < 5) return
+      drag = 'pan'
+    }
+    if (drag === 'pan' && panFromStart) {
+      c.focus = panFromStart(x - startX, y - startY)
+      return
+    }
     if (drag === 'right') {
       if (c.view !== 'aim' || Math.abs(y - startY) < 4) return
       drag = 'pitch'
@@ -390,7 +435,7 @@ export function useControls() {
       c.pitch = clamp(c.pitch + verticalSign * dy * 0.105 * store.sense, MIN_PITCH, MAX_PITCH)
     } else if (drag === 'orbit') {
       c.orbit += dx * 0.006
-      c.orbitPitch = clamp(c.orbitPitch - verticalSign * pan.filter(dx, dy) * 0.105, MIN_PITCH, 55)
+      c.orbitPitch = clamp(c.orbitPitch + verticalSign * pan.filter(dx, dy) * 0.105, MIN_PITCH, 55)
     } else if (drag === 'spin') {
       const sx = c.spin.x + dx * 0.015,
         sz = c.spin.z - dy * 0.015,
@@ -460,7 +505,7 @@ export function useControls() {
     if (!fingers.size) pinchDistance = 0
     if (pointer !== e.pointerId) return
     // Fast pans and strokes can report the final delta only on pointerup.
-    if (e.clientX !== x || e.clientY !== y) move(e)
+    if (drag === 'place' || e.clientX !== x || e.clientY !== y) move(e)
     if (pointer !== e.pointerId) return
     if (drag === 'right') changeView(c.view === 'orbit' ? 'aim' : 'orbit')
     else if (drag === 'power') {
@@ -501,7 +546,7 @@ export function useControls() {
       e.type === 'keydown' &&
       e.target instanceof HTMLElement &&
       e.target.closest('.trainer') &&
-      (e.target.matches('select') || e.code.startsWith('Arrow'))
+      e.code.startsWith('Arrow')
     )
       return
     if (e.type === 'keyup') {
@@ -510,12 +555,19 @@ export function useControls() {
       return
     }
     if (e.code === 'Escape' && !e.repeat) {
+      if (store.panel === 'spin') {
+        store.panel = ''
+        return
+      }
       const wasLocked = c.locked
       cancel()
       if (!wasLocked) store.panel = store.panel ? '' : 'settings'
       return
     }
-    if (store.panel === 'spin' && (e.code === 'KeyQ' || e.code === 'KeyE')) {
+    if (
+      (store.panel === 'spin' || (c.locked && ready())) &&
+      (e.code === 'KeyQ' || e.code === 'KeyE')
+    ) {
       e.preventDefault()
       c.lift = clamp(
         Math.round(c.lift) + (e.code === 'KeyE' ? 1 : -1),
@@ -543,7 +595,10 @@ export function useControls() {
     if (keys.size && ready() && pointer === -1 && !c.locked) {
       if (c.view === 'orbit') {
         c.orbit += dt * diff('KeyD', 'KeyA') * 1.34
-        c.moveZ = clamp(c.moveZ + dt * diff('KeyS', 'KeyW') * 1.4, -1.6, 0.78)
+        c.moveZ = clamp(c.moveZ + dt * diff('KeyS', 'KeyW') * 1.4, MIN_ORBIT_MOVE, 0.78)
+        const dx = diff('ArrowLeft', 'ArrowRight'),
+          dy = diff('ArrowUp', 'ArrowDown')
+        if (dx || dy) c.focus = view!.startPan()(dx * dt * 340, dy * dt * 340)
       } else {
         c.angle +=
           dt *
@@ -605,7 +660,6 @@ export function useControls() {
         if (!game.moving) {
           acc = 0
           stopPointer()
-          if (!game.testing) c.spin = { x: 0, z: 0 }
           clearDraw()
           if (game.bot && !game.computerTurn) c.view = 'aim'
           autoAim()
@@ -618,7 +672,7 @@ export function useControls() {
       dirty = false
     }
     if (settle > 0) {
-      view!.frame(dt, pose.value)
+      view!.frame(store.panel ? 0 : dt, pose.value)
       settle -= dt
     }
     raf = requestAnimationFrame(frame)
@@ -649,6 +703,14 @@ export function useControls() {
       }
       const opt = { signal: abort.signal }
       const el = canvas.value!
+      // On hybrid devices edit the profile of the current input method.
+      window.addEventListener(
+        'pointerdown',
+        (e) => {
+          if (e.isPrimary) store.touch = e.pointerType === 'touch'
+        },
+        { ...opt, capture: true },
+      )
       // Pointer events own the canvas gestures. Prevent a fast stroke from
       // being interpreted as a fling that consumes the next tap on the HUD.
       el.addEventListener('touchstart', (e) => e.preventDefault(), { ...opt, passive: false })
@@ -666,7 +728,7 @@ export function useControls() {
         'wheel',
         (e) => {
           if (!store.panel && !c.locked && !shotDelay && pointer === -1)
-            c.zoom = clamp(c.zoom + Math.sign(e.deltaY) * 0.065, 0.55, 1.55)
+            c.zoom = limitZoom(c.zoom + Math.sign(e.deltaY) * 0.065, c.view === 'orbit')
         },
         opt,
       )
@@ -713,6 +775,8 @@ export function useControls() {
     begin,
     reset,
     toggleStroke,
+    editSpin,
+    placing,
     placementError,
     clearPlacement,
     confirmPlacement,
@@ -721,7 +785,6 @@ export function useControls() {
     previousShot,
     trial,
     cycleGuide,
-    spin,
     changeView,
     recenter,
     cancel,

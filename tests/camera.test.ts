@@ -1,9 +1,68 @@
 import { describe, expect, it } from 'vitest'
 import { PerspectiveCamera, Vector3 } from 'three'
-import { aimLens, aimPose, CameraRig, MIN_PITCH, MAX_PITCH } from '../src/scene/camera'
+import {
+  aimLens,
+  aimPose,
+  CameraRig,
+  MIN_PITCH,
+  MAX_PITCH,
+  limitZoom,
+  MIN_ORBIT_MOVE,
+  orbitDistance,
+  orbitPan,
+  orbitPose,
+} from '../src/scene/camera'
 import { R, D, X, Z } from '../src/model'
 
 describe('瞄准和击球镜头', () => {
+  it('观察时横纵平移跟随画面方向，旋转和缩放保留选定的台面位置', () => {
+    const eye = new Vector3(),
+      look = new Vector3()
+    const center = { x: 0, z: 0 }
+    orbitPose(center, 0, 26, 0.62, eye, look)
+    const pan = orbitPan(center, eye, look, 48, 768)
+    const focus = pan(120, 120)
+    expect(focus.x).toBeLessThan(0)
+    expect(focus.z).toBeLessThan(focus.x)
+    const offset = eye.clone().sub(look)
+    orbitPose(focus, 0, 26, 0.62, eye, look)
+    expect(eye.clone().sub(look).distanceTo(offset)).toBeLessThan(1e-8)
+    orbitPose(focus, Math.PI / 2, 26, 1.26, eye, look)
+    expect(look.toArray()).toEqual([focus.x, 0, focus.z])
+    const rotated = orbitPan(focus, eye, look, 48, 768)
+    expect(rotated(80, 0).z).toBeLessThan(focus.z)
+    expect(rotated(0, 80).x).toBeGreaterThan(focus.x)
+    expect(pan(120, 120)).toEqual(focus)
+  })
+  it('平移不越过库边，拉到最远并旋转时相机仍在房间内', () => {
+    const eye = new Vector3(),
+      look = new Vector3()
+    const center = { x: 0, z: 0 }
+    orbitPose(center, 0, 7, 0.62, eye, look)
+    const pan = orbitPan(center, eye, look, 82, 844)
+    expect(pan(9000, -9000)).toEqual({ x: -X, z: Z })
+    for (const x of [X, -X])
+      for (const z of [Z, -Z]) {
+        for (let i = 0; i < 64; i++) {
+          orbitPose({ x, z }, (Math.PI * i) / 32, 55, 3.52, eye, look)
+          expect(Math.abs(eye.x)).toBeLessThanOrEqual(3.450001)
+          expect(Math.abs(eye.z)).toBeLessThanOrEqual(3.190001)
+          expect(eye.y).toBeLessThanOrEqual(2.12)
+          expect(look.toArray()).toEqual([x, 0, z])
+        }
+      }
+  })
+  it('观察时滚轮和捏合都能靠近到 62 cm，瞄准缩放和观察初始距离保持不变', () => {
+    expect(limitZoom(0, false)).toBe(0.55)
+    expect(orbitDistance(0, 1, 1)).toBe(2.74)
+    expect(orbitDistance(MIN_ORBIT_MOVE, 1, 1)).toBeCloseTo(0.62)
+    for (const narrow of [1, 2.78]) {
+      const near = orbitDistance(0, limitZoom(0, true), narrow)
+      expect(near).toBeCloseTo(0.62)
+      expect(orbitDistance(0, 0.4, narrow)).toBeGreaterThan(near)
+      expect(orbitDistance(0, 1.55, narrow)).toBe(3.52)
+    }
+  })
   it('保留九尺桌和球径，默认瞄准时母球视直径再增大约三成', () => {
     expect([X * 2000, Z * 2000, D * 1000]).toEqual([1270, 2540, 57.15])
     const lens = aimLens

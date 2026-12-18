@@ -102,18 +102,6 @@ function launch() {
             </button>
           </div>
         </div>
-        <div v-if="form.mode !== 9" class="line pockets">
-          <span>中式袋口</span>
-          <div class="segments">
-            <button type="button" :aria-pressed="!form.wide" @click="form.wide = false">
-              标准 85 mm
-            </button>
-            <button type="button" :aria-pressed="form.wide" @click="form.wide = true">
-              宽袋 96 mm
-            </button>
-          </div>
-        </div>
-        <div v-else class="line"><span>美式袋口</span><span>角袋 115 mm · 中袋 127 mm</span></div>
         <template v-if="form.mode === 'chase'">
           <div class="line count">
             <span>目标球数</span>
@@ -615,11 +603,8 @@ dialog::backdrop {
     .extended .difficulty {
       grid-row: 1;
     }
-    .extended .pockets {
-      grid-row: 2;
-    }
     .extended .count {
-      grid-row: 3;
+      grid-row: 2/4;
     }
     .extended .points {
       grid-row: 4;
