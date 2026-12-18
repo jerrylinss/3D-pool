@@ -40,6 +40,9 @@ npm.cmd run dev -- --host 127.0.0.1 --port 5186 --strictPort
 
 ## 代码与验证
 
+- 联机本机试玩使用 `npm.cmd run dev:online`，构建 `dist-online/` 后启动 [127.0.0.1:5188](http://127.0.0.1:5188/)。已构建时用 `npm.cmd run start:online`。Node 22.12 通过脚本开启实验性 SQLite，安装依赖需包含开发依赖 tsx。联机代码在 `server/`、`shared/`、`src/online.ts` 和 `src/RoomPanel.vue`。不要提交数据库、`data/`、邀请链接、座位凭证或 `dist-online/`。
+- 联机改动另运行 `npm.cmd run test:online` 和 `npm.cmd run test:rooms`，后者使用 4188 端口。单机版的 Pages 和离线导出不依赖后端。
+
 - Vue 3、Pinia、TypeScript 严格模式、Three.js、Vite。入口和界面在 `src/main.ts`、`src/*.vue`、`src/style.css`，玩法和人机策略在 `src/*.ts`，渲染在 `src/scene/`，内联台球录音在 `src/audio/`，其他静态资源在 `public/`，测试在 `tests/`。
 - 沿用 Vue `<script setup lang="ts">` 和 ES 模块。遵循 Prettier 配置，单引号、无行尾分号、行宽 100。物理和规则应能独立于 DOM 测试，勿在界面中重复实现。
 - 逻辑改动补相应 Vitest 用例，运行 `npm.cmd test` 和 `npm.cmd run build`。交互或渲染改动按端运行 `npm.cmd run test:browser`、`npm.cmd run test:mobile`。两者会重新构建，使用本机 Chrome 或设置 `BROWSER_CHANNEL=msedge` 使用 Edge。桌面、手机测试分别使用 4186、4187 临时端口预览网页构建。

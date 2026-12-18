@@ -217,7 +217,7 @@ export function table(mode: Table) {
     sheet.attributes.uv.setXY(i, pos.getX(i) / (2 * u) + 0.5, pos.getY(i) / (2 * v) + 0.5)
   const felt = new T.MeshStandardMaterial({ map: cloth(mode), roughness: 1 })
   mesh(group, sheet, felt).rotation.x = -Math.PI / 2
-  const rubber = mat(mode === 8 ? 0x09765e : 0x156996, 0.95)
+  const rubber = mat(mode === 8 ? 0x008b97 : 0x156996, 0.95)
   rubber.side = T.DoubleSide
   rails.forEach((chain) => {
     const side = Math.abs(chain[0].x) > X

@@ -85,7 +85,7 @@ onUnmounted(() => window.removeEventListener('resize', resetPosition))
   display: flex;
   flex-direction: column;
   padding: 0 12px 10px;
-  background: #11211ef5;
+  background: #0b2331f5;
   border-radius: 17px;
   font-size: 13px;
   box-shadow: 0 8px 30px #0005;
@@ -117,7 +117,7 @@ onUnmounted(() => window.removeEventListener('resize', resetPosition))
   padding-bottom: 7px;
 }
 .reading b {
-  color: var(--gold);
+  color: var(--highlight);
   font-size: 14px;
 }
 .options {
@@ -134,8 +134,8 @@ onUnmounted(() => window.removeEventListener('resize', resetPosition))
   margin: 0;
 }
 .trial-actions button:first-child {
-  background: var(--gold);
-  color: #30240d;
+  background: var(--highlight);
+  color: var(--on-primary);
   font-weight: bold;
 }
 .trial-actions[inert],
@@ -144,7 +144,7 @@ onUnmounted(() => window.removeEventListener('resize', resetPosition))
 }
 small {
   display: block;
-  color: #c1d5ce;
+  color: #c3e2eb;
   font-size: 12px;
   text-align: center;
   margin: 7px 0 10px;

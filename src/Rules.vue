@@ -58,21 +58,21 @@ defineProps<{ mode: GameMode; chase: Chase; practice: boolean }>()
 <style scoped>
 .guide-text {
   font-size: 14px;
-  color: var(--rule-text, #d4dcd4);
+  color: var(--rule-text, #d3e8ef);
   line-height: 1.7;
 }
 h2 {
-  color: var(--rule-heading, #fff9ed);
+  color: var(--rule-heading, #f3fcff);
 }
 dt {
-  color: var(--gold);
+  color: var(--highlight);
   font-weight: bold;
 }
 dd {
   margin: 1px 0 9px;
 }
 .practice-note {
-  color: var(--gold);
+  color: var(--highlight);
 }
 p:last-child {
   margin-bottom: 0;

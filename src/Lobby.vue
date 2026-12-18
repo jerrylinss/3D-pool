@@ -14,9 +14,10 @@ import { defaultChase, type Setup } from './game'
 import { chaseCounts } from './model'
 import Rules from './Rules.vue'
 import Cover from './Cover.vue'
+import { hasRooms } from './online'
 
 const props = defineProps<{ setup: Setup; resume: boolean }>()
-const emit = defineEmits<{ start: [setup: Setup]; resume: [] }>()
+const emit = defineEmits<{ start: [setup: Setup]; resume: []; friends: [setup: Setup] }>()
 const form = reactive({ ...props.setup, chase: { ...props.setup.chase } })
 const modes = [
   [8, '中式八球', '8'],
@@ -147,6 +148,9 @@ function launch() {
         <button class="launch" type="submit">
           {{ resume ? '开始新对局' : '开始游戏' }}<ArrowRight />
         </button>
+        <button type="button" v-if="hasRooms" class="friends" @click="emit('friends', form)">
+          <UsersRound :size="18" />好友对战
+        </button>
         <button class="resume" type="button" v-if="resume" @click="emit('resume')">
           <ArrowLeft />返回当前对局
         </button>
@@ -168,11 +172,10 @@ function launch() {
   overflow: auto;
   overscroll-behavior: contain;
   background:
-    linear-gradient(110deg, transparent 35%, #aadacdf0 95%),
-    radial-gradient(ellipse 63% 76% at 26% 59%, #f6ffef, #b5ebdc 42%, #8cd4c3 75%, #77c4b5);
-  --accent: #096457;
-  --gold: #965410;
-  color: #133f38;
+    linear-gradient(110deg, transparent 35%, #85dce9e8 95%),
+    radial-gradient(ellipse 63% 76% at 26% 59%, #f6ffff, #b4f3f5 42%, #67dae2 75%, #2fbdce);
+  --highlight: var(--accent);
+  color: var(--ink);
   display: grid;
   padding: max(24px, env(safe-area-inset-top)) max(5vw, env(safe-area-inset-right))
     max(24px, env(safe-area-inset-bottom)) max(5vw, env(safe-area-inset-left));
@@ -207,7 +210,7 @@ function launch() {
   position: relative;
   z-index: 1;
   text-align: center;
-  filter: drop-shadow(1px 6px 10px #12463c33);
+  filter: drop-shadow(1px 6px 10px #005a7230);
   transform: rotate(-5deg);
 }
 h1 {
@@ -216,15 +219,15 @@ h1 {
     sans-serif;
   letter-spacing: 0.025em;
   margin: 0;
-  color: #084e45;
+  color: #064862;
   -webkit-text-stroke: 0.037em;
-  text-shadow: 0 0.045em #fffbee;
+  text-shadow: 0 0.045em #efffff;
   transform: skewX(-9deg);
   white-space: nowrap;
 }
 h1 i {
   font-style: normal;
-  color: #b35e0c;
+  color: #007b8f;
 }
 .wordmark span {
   white-space: nowrap;
@@ -236,21 +239,21 @@ h1 i {
   letter-spacing: 0.48em;
   font-weight: bold;
   margin-top: 0.75em;
-  color: #245e54;
+  color: #18596b;
 }
 .wordmark span:before,
 .wordmark span:after {
   content: '';
   width: 16%;
   height: 1px;
-  background: #4e9283;
+  background: #428f9d;
 }
 .setup {
   border-radius: 26px;
-  background: linear-gradient(125deg, #fffffbfa, #f7fffbf5);
+  background: linear-gradient(125deg, #fffffffa, #f5fdfff5);
   border: 1px solid #ffffffcc;
   box-shadow:
-    0 22px 70px #124d4238,
+    0 22px 70px #005e783d,
     inset 0 1px #fff1;
   padding: clamp(20px, 2.6vw, 36px);
   display: grid;
@@ -267,6 +270,16 @@ h1 i {
 .heading h2 {
   margin: 0;
   font-size: 23px;
+}
+.friends {
+  color: var(--accent);
+  border: 1px solid #71ced9;
+  border-radius: 14px;
+  min-height: 45px;
+  background: #e1f9fb;
+  font-weight: bold;
+  gap: 8px;
+  justify-content: center;
 }
 .heading button,
 .defaults,
@@ -296,7 +309,7 @@ h1 i {
   padding: 19px 0 14px;
   gap: 13px;
   font-weight: bold;
-  border: 1px solid #d1e6df;
+  border: 1px solid #c6e5eb;
   background: #ffffffbd;
 }
 .picks i {
@@ -329,12 +342,12 @@ h1 i {
     radial-gradient(circle, #fffae8 36%, transparent 38%), #ed9521;
 }
 .picks button[aria-pressed='true'] {
-  background: linear-gradient(#d5f6eb, #e5faf1);
-  border-color: var(--accent);
+  background: linear-gradient(#c0f4f8, #e5fbff);
+  border-color: var(--primary);
   color: var(--accent);
 }
 .segments {
-  background: #e3f0eb;
+  background: var(--tint);
   border-radius: 12px;
   padding: 4px;
   gap: 3px;
@@ -342,15 +355,16 @@ h1 i {
 .segments button {
   font-size: 13px;
   min-height: 34px;
-  color: #3c645a;
+  color: var(--muted);
   border-radius: 9px;
   gap: 5px;
   white-space: nowrap;
 }
 .segments button[aria-pressed='true'] {
-  background: #116b5e;
-  color: #fff6df;
-  box-shadow: 0 2px 4px #0004;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 700;
+  box-shadow: 0 2px 5px #00596230;
 }
 .players button {
   min-height: 42px;
@@ -358,7 +372,7 @@ h1 i {
 }
 .line {
   font-size: 14px;
-  color: #244e44;
+  color: var(--ink);
   min-height: 32px;
 }
 .line .segments {
@@ -373,15 +387,15 @@ h1 i {
   gap: 7px;
   text-align: center;
   font-size: 13px;
-  color: #3e635b;
+  color: var(--muted);
   min-width: 0;
 }
 .values input {
-  color: #0d5d53;
+  color: var(--accent);
   text-align: center;
   font: 600 17px Arial;
   width: 100%;
-  border: 1px solid #c0d9d1;
+  border: 1px solid var(--outline);
   border-radius: 9px;
   height: 38px;
   background: #fff;
@@ -401,31 +415,31 @@ h1 i {
   font-weight: bold;
   font-size: 17px;
   letter-spacing: 2px;
-  background: linear-gradient(116deg, #ffdc92, #ffb955);
-  color: #452b0b;
-  box-shadow: 0 4px 18px #0003;
+  background: var(--primary-fill);
+  color: var(--on-primary);
+  box-shadow: 0 5px 16px #00889b35;
 }
 .launch svg {
   stroke-width: 2.5;
 }
 .resume {
-  color: #386058;
+  color: var(--muted);
   margin-top: -8px;
 }
 .lobby button:hover {
   filter: brightness(0.96);
 }
 dialog {
-  background: #fbfffc;
-  --rule-text: #30544b;
-  --rule-heading: #10473e;
+  background: #f9feff;
+  --rule-text: var(--muted);
+  --rule-heading: var(--ink);
   color: inherit;
   width: min(430px, 94vw);
   position: fixed;
   max-height: 88dvh;
 }
 dialog::backdrop {
-  background: #0b393582;
+  background: #032b4082;
 }
 @media (max-width: 1020px) {
   .layout {
@@ -442,7 +456,7 @@ dialog::backdrop {
 @media (max-width: 760px) and (orientation: portrait), (max-width: 529px) {
   .lobby {
     padding: max(env(safe-area-inset-top), 15px) 14px max(16px, env(safe-area-inset-bottom));
-    background: radial-gradient(ellipse at 35% 22%, #e6fff3, #a0e4d3 45%, #79c8b6 95%);
+    background: radial-gradient(ellipse at 35% 22%, #e9ffff, #9aebf3 45%, #55cddc 95%);
   }
   .layout {
     grid-template-columns: 1fr;

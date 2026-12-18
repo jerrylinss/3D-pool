@@ -188,6 +188,22 @@ export class Match {
     this.run = this.balls.some((b) => b.id === 1 && !b.down) ? 'one' : 'other'
   }
 
+  timeout() {
+    if (this.moving || this.winner >= 0 || this.practice) return
+    const open = this.opening
+    this.opening = this.canPush = this.push = false
+    this.choice = ''
+    this.hand = ''
+    this.shot = events()
+    this.targets = []
+    if (this.mode === 'chase') return this.resolveChase(open, [], '出杆超时')
+    if (this.mode === 9 && ++this.fouls[this.turn] === 3)
+      return this.win(1 - this.turn, '出杆超时 · 连续三次犯规')
+    this.turn = 1 - this.turn
+    this.hand = open && this.mode === 8 ? 'head' : 'any'
+    this.message = '出杆超时 · 犯规'
+  }
+
   resolve() {
     const { first, rails, pots, hitRail, cross } = this.shot
     const p = this.turn,

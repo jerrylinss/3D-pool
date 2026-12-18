@@ -1,5 +1,9 @@
 node_modules/
 dist/
+dist-online/
+data/
+*.sqlite*
+.env
 .qa/
 *.log
 *.local

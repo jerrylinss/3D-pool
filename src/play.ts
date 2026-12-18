@@ -28,7 +28,10 @@ import {
   limitZoom,
 } from './scene/camera'
 import { clamp, type GameMode, type Point } from './model'
-import { STEP, type Sound } from './physics'
+import { STEP, step, type Sound } from './physics'
+import { useRoom } from './online'
+import { restore, type State } from '../shared/room'
+import { nudge } from './placement'
 
 export const usePlay = defineStore('play', () => {
   const game = shallowReactive(new Match()),
@@ -161,8 +164,74 @@ export function useControls() {
     if (store.audio) fx.hit(kind, v, x, z, store.volume)
   }
   let botTime = 0
+  let localGuide = 0
+  const room = useRoom(applyRoom, () => {
+    cancel()
+    shotDelay = 0
+    c.delivering = false
+    store.panel = ''
+    store.home = true
+    store.started = false
+    c.guide = localGuide
+  })
+  const { net } = room
+  function applyRoom(data: State, first: boolean) {
+    const match = data.match!
+    if (first) {
+      localGuide = c.guide
+      game.bot = null
+      reset(data.rules.mode, false)
+      store.started = false
+      store.home = false
+    }
+    const newShot = !game.moving && match.moving
+    const switching = first || match.turn !== game.turn || game.winner >= 0
+    cancel()
+    shotDelay = acc = 0
+    c.delivering = false
+    if (store.panel === 'spin') store.panel = ''
+    restore(game, match)
+    c.guide = data.guide
+    if (switching) {
+      c.spin = { x: 0, z: 0 }
+      c.lift = DEFAULT_LIFT
+      store.precise = false
+    }
+    if (data.stroke) {
+      const { angle, power } = data.stroke
+      c.back = 0
+      c.dragging = false
+      c.angle = c.orbit = angle
+      c.power = power
+      c.swing = 'hit'
+      if (newShot) {
+        store.precise = false
+        c.spin = { x: 0, z: 0 }
+        c.lift = DEFAULT_LIFT
+        const white = game.balls[0]
+        hit('cue', Math.hypot(white.vx, white.vz), white.x, white.z)
+      }
+    } else {
+      clearDraw()
+      c.view = game.turn === net.ticket?.seat ? 'aim' : 'top'
+      c.zoom = 1
+      if (!game.hand) autoAim()
+    }
+    dirty = true
+  }
+  watch(
+    () => net.paused,
+    (paused) => {
+      if (!paused || !net.active) return
+      cancel()
+      shotDelay = 0
+      c.delivering = false
+      if (store.panel === 'spin') store.panel = ''
+    },
+  )
   const ready = () =>
     !store.home &&
+    !net.waiting &&
     !game.computerTurn &&
     !store.panel &&
     !game.moving &&
@@ -172,6 +241,10 @@ export function useControls() {
     !shotDelay
   function lobby() {
     cancel()
+    if (net.active) {
+      store.panel = 'leave'
+      return
+    }
     store.panel = ''
     store.home = true
   }
@@ -257,7 +330,7 @@ export function useControls() {
     store.panel = 'spin'
   }
   function cycleGuide() {
-    if (ready() && !c.locked) c.guide = (c.guide + 1) % 3
+    if (!net.active && ready() && !c.locked) c.guide = (c.guide + 1) % 3
   }
   function changeView(type: 'aim' | 'top' | 'orbit') {
     if (shotDelay) return
@@ -309,7 +382,20 @@ export function useControls() {
     c.moveZ = 0
     const actual = pose.value
     if (!actual) return
+    if (net.active) {
+      if (!net.waiting)
+        room.send({
+          type: 'strike',
+          angle: c.angle % (2 * Math.PI),
+          power,
+          spin: { ...c.spin },
+          lift: c.lift,
+        })
+      clearDraw()
+      return
+    }
     game.start(c.angle, strikePower(power, touch), actual.spin, (actual.lift * Math.PI) / 180)
+    store.precise = false
     // Repeat the requested stroke on the fixed drill, even on an early retry.
     if (!game.testing) {
       c.spin = { x: 0, z: 0 }
@@ -325,17 +411,27 @@ export function useControls() {
     c.placement = p && game.valid(p) ? { x: p.x, z: p.z } : null
     placementError.value = !c.placement
   }
+  function nudgePlacement(dx: number, dy: number) {
+    const el = canvas.value
+    if (!el || !c.placement || placing.value || store.panel || store.home) return
+    c.placement = nudge(game, c.placement, dx, dy, el.clientWidth / el.clientHeight > 1.15)
+  }
   function confirmPlacement() {
     if (
       placing.value ||
       !c.placement ||
       !game.hand ||
+      net.waiting ||
       game.choice ||
       game.computerTurn ||
       store.panel ||
       store.home
     )
       return
+    if (net.active) {
+      room.send({ type: 'place', point: { ...c.placement } })
+      return
+    }
     if (!game.place(c.placement)) {
       c.placement = null
       placementError.value = true
@@ -345,7 +441,7 @@ export function useControls() {
     changeView('aim')
   }
   function down(e: PointerEvent) {
-    if (store.home || (game.computerTurn && !game.moving)) return
+    if (store.home || (net.waiting && !game.moving) || (game.computerTurn && !game.moving)) return
     if (e.pointerType === 'touch') {
       if (!store.panel && !game.hand && !game.choice && game.winner < 0 && !shotDelay) {
         fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
@@ -637,7 +733,35 @@ export function useControls() {
     const dt = clamp((now - old) * 0.001, 0, 0.16)
     old = now
     if (store.home) return
-    if (!store.panel) {
+    if (net.active && net.state && !game.moving && !game.choice && game.winner < 0 && !net.paused) {
+      if (net.ticket?.seat === game.turn) {
+        if (!net.pending)
+          room.broadcast(
+            {
+              revision: net.state.revision,
+              angle: c.angle % (2 * Math.PI),
+              lift: c.lift,
+              spin: { ...c.spin },
+              locked: c.locked || c.delivering,
+              back: c.back,
+              placement: c.placement ? { ...c.placement } : null,
+            },
+            now,
+          )
+      } else if (net.remote) {
+        const a = net.remote
+        // Follow the shortest arc when the cue crosses the zero direction.
+        const delta = a.angle - c.angle
+        const blend = 1 - Math.exp(-dt * 36)
+        const turn = Math.atan2(Math.sin(delta), Math.cos(delta))
+        if (Math.abs(turn) > 0.00001) c.angle += turn * blend
+        c.spin = a.spin
+        c.lift = a.lift
+        if (Math.abs(a.back - c.back) > 0.00001) c.back += (a.back - c.back) * blend
+        c.placement = a.placement
+      }
+    }
+    if (!store.panel || (net.active && game.moving)) {
       if (game.computerTurn && !game.moving) computer(dt)
       keyboard(dt)
       if (shotDelay) {
@@ -648,7 +772,9 @@ export function useControls() {
       if (game.moving) {
         acc += dt
         while (acc >= STEP && game.moving) {
-          game.advance(hit)
+          // The client only animates. Scoring and turn changes come from the server.
+          if (net.active) step(game.balls, game.table, game.shot, hit)
+          else game.advance(hit)
           view!.rotate()
           acc -= STEP
         }
@@ -767,6 +893,7 @@ export function useControls() {
   })
   return {
     store,
+    room,
     game,
     c,
     pose,
@@ -778,6 +905,7 @@ export function useControls() {
     editSpin,
     placing,
     placementError,
+    nudgePlacement,
     clearPlacement,
     confirmPlacement,
     drawLength,

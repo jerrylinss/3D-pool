@@ -72,14 +72,14 @@ label input {
   font-size: 12px;
   border-radius: 12px;
   background: #fff1;
-  color: #e5e1d8;
+  color: #e2f4f8;
 }
 .preview div {
   margin-top: 9px;
 }
 .preview strong {
   display: block;
-  color: var(--gold);
+  color: var(--highlight);
   font-size: 18px;
   margin-top: 4px;
 }

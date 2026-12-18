@@ -5,13 +5,18 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:online": "npm run build:online && npm run start:online",
+    "build:online": "vue-tsc --noEmit && vite build --mode online --outDir dist-online",
+    "start:online": "node --experimental-sqlite --import tsx server/main.ts",
+    "test:online": "node --experimental-sqlite --import tsx --test tests/online.mjs",
+    "test:rooms": "npm run build:online && node --experimental-sqlite --import tsx tests/rooms.mjs",
     "build": "vue-tsc --noEmit && vite build",
     "build:offline": "npm run build && node scripts/offline.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:browser": "npm run build && node tests/browser.mjs",
     "test:mobile": "npm run build && node tests/mobile.mjs",
-    "format": "prettier --write src tests scripts vite.config.ts index.html tsconfig.json"
+    "format": "prettier --write src server shared tests scripts vite.config.ts index.html tsconfig.json"
   },
   "engines": {
     "node": ">=22.12.0"
@@ -19,14 +24,18 @@
   "dependencies": {
     "lucide-vue-next": "^0.542.0",
     "pinia": "^3.0.3",
+    "socket.io": "^4.8.4",
+    "socket.io-client": "^4.8.4",
     "three": "~0.180.0",
     "vue": "^3.5.17"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "@types/three": "~0.180.0",
     "@vitejs/plugin-vue": "^6.0.1",
     "playwright-core": "^1.55.0",
     "prettier": "^3.5.3",
+    "tsx": "^4.23.16",
     "typescript": "~5.9.2",
     "vite": "^7.1.5",
     "vitest": "^3.2.6",

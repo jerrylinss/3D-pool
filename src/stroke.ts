@@ -1,5 +1,6 @@
 import { clamp } from './model'
-import { MIN_PITCH, MAX_PITCH } from './scene/camera'
+export const MIN_PITCH = 7
+export const MAX_PITCH = 44
 
 export type StrokeMode = 'release' | 'swing'
 export const REST_GAP = 0.021

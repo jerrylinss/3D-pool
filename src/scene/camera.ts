@@ -3,8 +3,7 @@ import { R, X, Z, clamp, type Point } from '../model'
 
 export const DEFAULT_PITCH = 20
 export const DEFAULT_ORBIT_PITCH = 26
-export const MIN_PITCH = 7
-export const MAX_PITCH = 44
+export { MIN_PITCH, MAX_PITCH } from '../stroke'
 const ORBIT_NEAR = 0.62
 const ORBIT_DEFAULT = 2.74
 const ORBIT_MIN_ZOOM = ORBIT_NEAR / ORBIT_DEFAULT
