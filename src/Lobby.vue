@@ -14,10 +14,9 @@ import { defaultChase, type Setup } from './game'
 import { chaseCounts } from './model'
 import Rules from './Rules.vue'
 import Cover from './Cover.vue'
-import { hasRooms } from './online'
 
 const props = defineProps<{ setup: Setup; resume: boolean }>()
-const emit = defineEmits<{ start: [setup: Setup]; resume: []; friends: [setup: Setup] }>()
+const emit = defineEmits<{ start: [setup: Setup]; resume: [] }>()
 const form = reactive({ ...props.setup, chase: { ...props.setup.chase } })
 const modes = [
   [8, '中式八球', '8'],
@@ -148,9 +147,6 @@ function launch() {
         <button class="launch" type="submit">
           {{ resume ? '开始新对局' : '开始游戏' }}<ArrowRight />
         </button>
-        <button type="button" v-if="hasRooms" class="friends" @click="emit('friends', form)">
-          <UsersRound :size="18" />好友对战
-        </button>
         <button class="resume" type="button" v-if="resume" @click="emit('resume')">
           <ArrowLeft />返回当前对局
         </button>
@@ -270,16 +266,6 @@ h1 i {
 .heading h2 {
   margin: 0;
   font-size: 23px;
-}
-.friends {
-  color: var(--accent);
-  border: 1px solid #71ced9;
-  border-radius: 14px;
-  min-height: 45px;
-  background: #e1f9fb;
-  font-weight: bold;
-  gap: 8px;
-  justify-content: center;
 }
 .heading button,
 .defaults,

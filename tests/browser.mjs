@@ -2,7 +2,6 @@ import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
-import { pathToFileURL } from 'node:url'
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 4186 } })
 let browser
@@ -15,6 +14,7 @@ try {
   })
   const p = await browser.newPage({ viewport: { width: 1366, height: 768 } })
   p.setDefaultTimeout(12000)
+  p.on('websocket', () => errors.push('静态站点不应连接对局服务'))
   p.on('pageerror', (e) => errors.push(e.message))
   p.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text())
@@ -35,6 +35,11 @@ try {
   })
   await p.goto(server.resolvedUrls.local[0])
   await p.waitForSelector('.lobby')
+  assert.deepEqual(await p.locator('.players button').allTextContents(), [
+    '双人对战',
+    '人机对战',
+    '自由练习',
+  ])
   assert.doesNotMatch(await p.locator('.setup').innerText(), /袋口|\d+ mm/)
   assert.equal(await p.locator('main').isVisible(), false)
   assert.match(await p.title(), /菜鸟桌球/)
@@ -281,12 +286,10 @@ try {
   await p.setViewportSize({ width: 390, height: 844 })
   await inspect('small')
   await p.setViewportSize({ width: 1366, height: 768 })
-  const offline = process.argv.includes('--offline')
-  if (offline) await p.context().setOffline(true)
-  await p.goto(offline ? pathToFileURL('菜鸟桌球.html').href : server.resolvedUrls.local[0])
+  await p.reload()
   await click('.launch')
   await p.waitForSelector('.shot .gold')
-  await inspect(offline ? 'offline' : 'reloaded')
+  await inspect('reloaded')
   // Keep a crop of the target and aim line, away from the moving shaft.
   const aimCrop = async () => p.screenshot({ clip: { x: 580, y: 177, width: 206, height: 288 } })
   const fixed = await aimCrop()

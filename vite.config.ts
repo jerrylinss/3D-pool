@@ -4,6 +4,6 @@ export default defineConfig({
   plugins: [vue()],
   base: './',
   server: {
-    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/data/**', '**/*.sqlite*'] },
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.qa/**', '**/*.sqlite*'] },
   },
 })

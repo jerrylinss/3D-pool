@@ -24,7 +24,7 @@
 
 ## 本机开发环境
 
-Windows 下实测 Node.js `v22.12.0` 和 npm `10.9.0`。当前安装在 `E:\codeTool\nvm\v22.12.0`，使用 `package-lock.json`。`.nvmrc` 和 CI 指定 22.12.0，`package.json` 要求 `>=22.12.0`。不要依赖终端默认版本或改动全局 NVM 设置。
+Windows 下实测 Node.js `v22.12.0` 和 npm `10.9.0`。当前安装在 `E:\codeTool\nvm\v22.12.0`，使用 `package-lock.json`。`.nvmrc` 指定 22.12.0，`package.json` 要求 `>=22.12.0`。不要依赖终端默认版本或改动全局 NVM 设置。
 
 在项目根目录用 PowerShell 启动，仅对当前进程及其子进程选用该版本。
 
@@ -40,13 +40,11 @@ npm.cmd run dev -- --host 127.0.0.1 --port 5186 --strictPort
 
 ## 代码与验证
 
-- 联机本机试玩使用 `npm.cmd run dev:online`，构建 `dist-online/` 后启动 [127.0.0.1:5188](http://127.0.0.1:5188/)。已构建时用 `npm.cmd run start:online`。Node 22.12 通过脚本开启实验性 SQLite，安装依赖需包含开发依赖 tsx。联机代码在 `server/`、`shared/`、`src/online.ts` 和 `src/RoomPanel.vue`。不要提交数据库、`data/`、邀请链接、座位凭证或 `dist-online/`。
-- 联机改动另运行 `npm.cmd run test:online` 和 `npm.cmd run test:rooms`，后者使用 4188 端口。单机版的 Pages 和离线导出不依赖后端。
-
+- 自有服务器统一用宝塔管理。Windows 在根目录运行 `npm.cmd run pack:bt`，使用系统自带的 `tar.exe` 将生产构建打包为 `cnpool-static.zip`。只发布 `dist/` 内的静态资源，不上传项目根目录、数据库或面板工具。见 [README.md](./README.md#宝塔静态站点发布)。
 - Vue 3、Pinia、TypeScript 严格模式、Three.js、Vite。入口和界面在 `src/main.ts`、`src/*.vue`、`src/style.css`，玩法和人机策略在 `src/*.ts`，渲染在 `src/scene/`，内联台球录音在 `src/audio/`，其他静态资源在 `public/`，测试在 `tests/`。
 - 沿用 Vue `<script setup lang="ts">` 和 ES 模块。遵循 Prettier 配置，单引号、无行尾分号、行宽 100。物理和规则应能独立于 DOM 测试，勿在界面中重复实现。
 - 逻辑改动补相应 Vitest 用例，运行 `npm.cmd test` 和 `npm.cmd run build`。交互或渲染改动按端运行 `npm.cmd run test:browser`、`npm.cmd run test:mobile`。两者会重新构建，使用本机 Chrome 或设置 `BROWSER_CHANNEL=msedge` 使用 Edge。桌面、手机测试分别使用 4186、4187 临时端口预览网页构建。
-- 常规构建只生成 `dist/`。仅在用户明确需要更新离线版时运行 `npm.cmd run build:offline`，它会重写受 Git 跟踪的 `菜鸟桌球.html`，勿手改。仅改文档时无需构建。勿提交 `dist/`、`.qa/` 或 `node_modules/`。
+- 常规构建只生成 `dist/`。仅改文档时无需构建。勿提交 `dist/`、`cnpool-static.zip`、`.qa/` 或 `node_modules/`。
 
 ## Git 提交说明
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import {
   SlidersHorizontal,
   Volume2,
@@ -24,14 +24,10 @@ import {
   Play,
   LocateFixed,
 } from 'lucide-vue-next'
-import { player as playerName, type Setup } from './game'
+import { player as playerName } from './game'
 import SpinDial from './SpinDial.vue'
 import PlacementWheel from './PlacementWheel.vue'
 import Lobby from './Lobby.vue'
-import RoomPanel from './RoomPanel.vue'
-import QuickChat from './QuickChat.vue'
-import { hasRooms } from './online'
-import { guides, seriesOver, defaultRules } from '../shared/room'
 import Rules from './Rules.vue'
 import PracticePanel from './PracticePanel.vue'
 import StrokeSettings from './StrokeSettings.vue'
@@ -41,7 +37,6 @@ import { DEFAULT_LIFT, MAX_MANUAL_LIFT } from './cue'
 
 const {
   store: s,
-  room,
   game: g,
   c,
   pose,
@@ -65,43 +60,11 @@ const {
   recenter,
   cancel,
 } = useControls()
-const { net } = room
-function friends(setup: Setup) {
-  net.draft = { ...defaultRules, mode: setup.mode, chase: { ...setup.chase } }
-  net.open = true
-}
-const ended = computed(() => net.state && seriesOver(net.state))
-const seconds = ref(0)
-watch([() => net.state, () => net.paused], ([state, paused], _, cleanup) => {
-  if (!state?.remaining) {
-    seconds.value = 0
-    return
-  }
-  const update = () =>
-    (seconds.value = Math.max(
-      0,
-      Math.ceil((state.remaining - (paused ? 0 : performance.now() - net.receivedAt)) / 1000),
-    ))
-  update()
-  if (!paused) {
-    const interval = setInterval(update, 100)
-    cleanup(() => clearInterval(interval))
-  }
-})
 const canFullscreen = !!document.fullscreenEnabled
 const label = computed(() =>
   g.mode === 'chase' ? g.chase.count + ' 球追分' : g.mode === 8 ? '中式八球' : '美式九球',
 )
-const player = (p: number) =>
-  net.active
-    ? net.ticket?.seat === p
-      ? '我方'
-      : '好友'
-    : g.bot
-      ? p === 1
-        ? '电脑'
-        : '我方'
-      : playerName(p)
+const player = (p: number) => (g.bot ? (p === 1 ? '电脑' : '我方') : playerName(p))
 const botLabel = computed(() => (g.bot === 'easy' ? '简单' : g.bot === 'hard' ? '困难' : '标准'))
 const contactSpin = computed(() => pose.value?.spin ?? c.spin)
 const raisedPoint = computed(
@@ -117,7 +80,7 @@ const locked = computed(() => c.locked || c.delivering)
 const pull = computed(() => Math.round((Math.max(0, c.back) / drawLength.value) * 100))
 const meter = computed(() => (s.strokeMode === 'swing' && !c.delivering ? pull.value : c.power))
 const disabled = computed(
-  () => !!(net.waiting || g.computerTurn || g.moving || g.winner >= 0 || g.choice || g.hand),
+  () => !!(g.computerTurn || g.moving || g.winner >= 0 || g.choice || g.hand),
 )
 function menu(name: string) {
   cancel()
@@ -128,13 +91,11 @@ async function fullscreen() {
   else await document.documentElement.requestFullscreen()
 }
 function restart(other: boolean) {
-  if (net.active) return room.send({ type: other ? 'passBreak' : 'rebreak' })
   const turn = other ? 1 - g.turn : g.turn
   reset(g.mode, false, true)
   g.breaker = g.turn = turn
 }
 function accept(pass: boolean) {
-  if (net.active) return room.send({ type: pass ? 'pass' : 'accept' })
   if (pass) g.turn = 1 - g.turn
   g.choice = ''
   g.message = ''
@@ -179,14 +140,11 @@ const keys = [
 <template>
   <Lobby
     v-if="s.home"
-    :inert="net.open"
     :setup="s.setup"
     :resume="s.started"
     @start="begin"
-    @friends="friends"
     @resume="s.home = false"
   />
-  <RoomPanel v-if="hasRooms && net.open" :room="room" />
   <main
     v-show="!s.home"
     @contextmenu.prevent
@@ -223,19 +181,6 @@ const keys = [
       </section>
 
       <section v-if="!g.practice" class="score glass">
-        <div v-if="net.active && net.state" class="match-info">
-          <span>{{ g.mode === 'chase' ? '积分' : '大局比分' }}</span>
-          <span
-            >第 {{ net.state.round
-            }}{{ net.state.rules.rounds ? ' / ' + net.state.rules.rounds : '' }} 局</span
-          >
-          <strong
-            v-if="net.state.rules.seconds && !g.moving && g.winner < 0"
-            role="timer"
-            :class="{ urgent: seconds <= 5 }"
-            >{{ seconds }} 秒</strong
-          >
-        </div>
         <template v-for="p in [0, 1]" :key="p">
           <div class="person" :class="{ active: g.turn === p, reverse: p }">
             <span
@@ -265,10 +210,7 @@ const keys = [
         >
           <Volume2 v-if="s.audio" /><VolumeX v-else />
         </button>
-        <button v-if="!net.active" class="icon glass" title="重新开局" @click="menu('reset')">
-          <RotateCcw />
-        </button>
-        <QuickChat v-else-if="g.winner < 0 && !s.panel && !g.choice" :room="room" />
+        <button class="icon glass" title="重新开局" @click="menu('reset')"><RotateCcw /></button>
         <button v-if="canFullscreen" class="icon glass" title="全屏" @click="fullscreen">
           <Minimize v-if="s.full" /><Maximize v-else />
         </button>
@@ -282,37 +224,7 @@ const keys = [
       @trial="trial"
       @close="liveTuning = false"
     />
-    <div class="status" v-if="net.active && !g.moving && net.waiting && g.winner < 0">
-      <div v-if="g.message" class="notice">{{ g.message }}</div>
-      <div class="notice" role="status">
-        {{
-          !net.connected
-            ? '正在重连…'
-            : net.paused
-              ? '等待好友重连'
-              : net.pending
-                ? '同步中…'
-                : g.choice
-                  ? '好友选择中'
-                  : g.hand
-                    ? '好友摆球中'
-                    : net.remote?.locked
-                      ? '好友运杆中'
-                      : g.push
-                        ? '好友选择推杆'
-                        : '好友瞄准中'
-        }}
-        · {{ guides[c.guide] }}
-      </div>
-      <div v-if="net.remote && !net.paused && !g.hand && !g.choice && pose" class="notice peer-cue">
-        <span aria-hidden="true"
-          ><i :style="{ left: 50 + contactSpin.x * 36 + '%', top: 50 - contactSpin.z * 36 + '%' }"
-        /></span>
-        {{ spinName }} · {{ Math.round(pose.lift) }}°
-        <b v-if="net.remote.locked">后拉 {{ Math.max(0, Math.round(net.remote.back * 100)) }} cm</b>
-      </div>
-    </div>
-    <div class="status" v-else-if="g.computerTurn && !g.moving">
+    <div class="status" v-if="g.computerTurn && !g.moving">
       <div class="notice" v-if="g.message">{{ g.message }}</div>
       <div class="notice" role="status"><Bot :size="16" />电脑瞄准中 · {{ botLabel }}</div>
     </div>
@@ -337,7 +249,6 @@ const keys = [
         {{ s.touch ? '单指环视 · 双指平移或缩放' : '自由观察　·　右键拖动平移，单击返回' }}
       </div>
       <template v-else>
-        <div class="notice" v-if="net.active && !g.opening && !g.message">轮到你击球</div>
         <div class="notice" v-if="g.message">{{ g.message }}</div>
         <div class="notice" v-if="g.fouls[g.turn] === 2">
           {{ g.mode === 'chase' ? '本局累计两次犯规，再犯判负' : '已连续两次犯规，再次犯规将判负' }}
@@ -349,25 +260,16 @@ const keys = [
               n
             }}</b></template
           >
-          <button
-            v-if="g.opening"
-            @click="net.active ? room.send({ type: 'head' }) : (g.hand = 'head')"
-          >
-            <LocateFixed :size="14" />摆球
-          </button>
+          <button v-if="g.opening" @click="g.hand = 'head'"><LocateFixed :size="14" />摆球</button>
         </div>
-        <button
-          class="notice"
-          v-if="g.canPush"
-          @click="net.active ? room.send({ type: 'togglePush' }) : (g.push = !g.push)"
-        >
+        <button class="notice" v-if="g.canPush" @click="g.push = !g.push">
           {{ g.push ? '取消推杆' : '选择推杆' }}
         </button>
       </template>
     </div>
 
     <section
-      v-if="g.hand && !net.waiting && !g.choice && !g.computerTurn && !g.moving && !s.panel"
+      v-if="g.hand && !g.choice && !g.computerTurn && !g.moving && !s.panel"
       class="placement-actions glass"
       aria-label="摆放母球"
     >
@@ -377,7 +279,7 @@ const keys = [
       <button :disabled="placing || !c.placement" @click="clearPlacement">重选</button>
     </section>
     <PlacementWheel
-      v-if="s.touch && g.hand && !net.waiting && c.placement && !placing && !s.home && !s.panel"
+      v-if="s.touch && g.hand && c.placement && !placing && !s.home && !s.panel"
       @move="nudgePlacement"
     />
     <div v-if="g.moving && c.swing === 'hit'" class="status feedback">
@@ -433,14 +335,12 @@ const keys = [
     </p>
     <button
       class="guide-switch glass"
-      :disabled="net.active"
       aria-keyshortcuts="G"
       v-if="!disabled && !locked && c.view !== 'orbit'"
       @click="cycleGuide"
     >
       <Target :size="16" />辅助 · {{ ['关闭', '短线', '长线'][c.guide] }}
-      <LockKeyhole v-if="net.active" :size="14" />
-      <kbd v-else-if="!s.touch">G</kbd>
+      <kbd v-if="!s.touch">G</kbd>
     </button>
     <footer v-if="!disabled">
       <div class="english" :inert="c.delivering">
@@ -528,7 +428,7 @@ const keys = [
     </footer>
     <div
       class="overlay"
-      v-if="s.error || s.panel || g.winner >= 0 || (g.choice && !g.computerTurn && !net.waiting)"
+      v-if="s.error || s.panel || g.winner >= 0 || (g.choice && !g.computerTurn)"
       @click.self="s.panel = ''"
     >
       <section
@@ -651,17 +551,9 @@ const keys = [
         <template v-else-if="s.panel === 'help'">
           <h2>操作说明</h2>
           <label v-for="[key, txt] in s.touch ? touchKeys : keys" :key="key"
-            ><span>{{
-              net.active && (key === 'G' || key === '点「辅助」') ? '本房辅助已锁定' : txt
-            }}</span
+            ><span>{{ txt }}</span
             ><b>{{ key }}</b></label
           >
-        </template>
-        <template v-else-if="s.panel === 'leave'">
-          <h2>结束好友对战？</h2>
-          <p>退出会关闭双方的房间。临时断网可留在本页等待恢复。</p>
-          <button class="gold" @click="s.panel = ''">留在房间</button>
-          <button @click="room.leave">退出并结束房间</button>
         </template>
         <template v-else-if="s.panel === 'reset'">
           <h2>重新开局</h2>
@@ -669,39 +561,13 @@ const keys = [
           <button class="gold" @click="reset()">确认重新开局</button>
         </template>
         <template v-else-if="g.winner >= 0">
-          <h2 v-if="ended">
-            {{
-              g.score[0] === g.score[1]
-                ? '本场平局'
-                : player(g.score[0] > g.score[1] ? 0 : 1) + '赢得本场'
-            }}
-          </h2>
-          <h2 v-else>{{ g.practice ? '练习完成' : player(g.winner) + '获胜' }}</h2>
-          <p v-if="ended">第 {{ net.state?.round }} 局 · {{ player(g.winner) }}获胜</p>
+          <h2>{{ g.practice ? '练习完成' : player(g.winner) + '获胜' }}</h2>
           <p>{{ g.message }}</p>
           <p v-if="!g.practice">
-            {{ g.mode === 'chase' ? '累计积分' : net.active ? '大局比分' : '累计比分' }}　{{
-              player(0)
-            }}
-            {{ g.score[0] }} ∶ {{ g.score[1] }} {{ player(1) }}
+            累计{{ g.mode === 'chase' ? '积分' : '比分' }}　{{ player(0) }} {{ g.score[0] }} ∶
+            {{ g.score[1] }} {{ player(1) }}
           </p>
-          <button
-            class="gold"
-            v-if="net.active && !ended"
-            :disabled="net.paused || net.pending || net.state?.ready[net.ticket!.seat]"
-            @click="room.ready"
-          >
-            {{
-              net.paused
-                ? '等待重连'
-                : net.state?.ready[net.ticket!.seat]
-                  ? '等待好友确认'
-                  : '准备下一局'
-            }}
-          </button>
-          <button v-else-if="!net.active" class="gold" @click="reset(g.mode, g.practice, true)">
-            下一局
-          </button>
+          <button class="gold" @click="reset(g.mode, g.practice, true)">下一局</button>
           <button @click="lobby"><Home />主菜单</button>
         </template>
         <template v-else-if="g.choice">
@@ -714,15 +580,10 @@ const keys = [
                   : '开球未满足三球过线'
             }}
           </h2>
-          <p>
-            {{ player(g.turn) }} 选择下一步
-            <strong v-if="net.state?.rules.seconds">· 剩余 {{ seconds }} 秒</strong>
-          </p>
+          <p>{{ player(g.turn) }} 选择下一步</p>
           <button v-if="!g.shot.pots.includes(0)" @click="accept(false)">接受当前球形</button>
           <template v-if="g.choice === 'break'">
-            <button @click="net.active ? room.send({ type: 'free' }) : (g.choice = '')">
-              线后自由球
-            </button>
+            <button @click="g.choice = ''">线后自由球</button>
             <button @click="restart(false)">由我重新开球</button>
             <button @click="restart(true)">由对手重新开球</button>
           </template>
@@ -731,13 +592,5 @@ const keys = [
         </template>
       </div>
     </div>
-    <button
-      v-if="net.active && net.error"
-      role="alert"
-      class="room-error glass"
-      @click="net.error = ''"
-    >
-      {{ net.error }} ×
-    </button>
   </main>
 </template>

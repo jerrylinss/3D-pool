@@ -2,13 +2,9 @@
 
 支持桌面浏览器和手机横竖屏操作的单机台球。可玩中式八球、美式九球和中式追分，三种玩法都支持同机双人、人机对战和自由练习。
 
-## 直接试玩
+## 本地试玩
 
-[在线打开 菜鸟桌球](https://jerrylinss.github.io/3D-pool/)
-
-GitHub Pages 提供单机版。三种玩法的好友房已支持[本机联调](#好友对战)，外网服务尚未部署。
-
-本地试玩请用 `npm run dev` 启动，打开终端显示的地址。离线文件按需导出，仓库内已有的 [菜鸟桌球.html](./菜鸟桌球.html) 可能早于源码。浏览器需要支持 WebGL 2 并启用硬件加速。
+首次安装依赖后用 `npm run dev` 启动，打开终端显示的地址。浏览器需支持 WebGL 2 并启用硬件加速。部署见[宝塔静态站点发布](#宝塔静态站点发布)。
 
 主菜单中先选玩法和对战方式，点击「玩法说明」可查当前规则。点「开始游戏」进入球桌。对局中点左上角的模式名暂停并返回主菜单，可继续原对局或新开一场。新对局清空比分，「下一局」保留比分并轮换开球方。
 
@@ -16,20 +12,6 @@ GitHub Pages 提供单机版。三种玩法的好友房已支持[本机联调](#
 - 自由练习可打任意球，母球落袋可重新摆放，清台完成练习。选择追分再选自由练习可练习少球局面。
 - 目标球入袋时，对应袋口会短暂闪出金色星光。静音时仍显示，母球落袋不会触发。
 - 画面精度默认高清。辅助线默认关闭，在击球界面点「辅助」或按 G，可在关闭、短线和长线之间循环切换。中式八球和追分固定使用 96 mm 袋口。允许本地存储时记住出杆方式、上下滑动方向与运杆参数。
-
-### 好友对战
-
-1. 安装依赖后，在项目目录运行 `npm run dev:online`。打开 [http://127.0.0.1:5188/](http://127.0.0.1:5188/)，点击「好友对战」。
-2. 选择中式八球、美式九球或追分。追分可以选择目标球数量，展开「追分计分」可改分值。选择瞄准辅助、每杆秒数和总局数，创建房间。
-3. 复制一次性邀请链接，在**同一台电脑**的另一浏览器或无痕窗口打开。链接 10 分钟内有效，满两人后失效。双方确认房间设置后由房主先开球。辅助按钮和 G 键锁定，手机和电脑力度上限一致。
-4. 轮到好友时可在俯视画面看到摆球、转向、打点、仰角和后拉。点右上角气泡按钮发送预设弹幕。
-5. 刷新原标签页可以恢复座位。断线期间已击出的一杆继续结算，下一杆等待两人到齐。双方确认下一局后保留比分并轮换开球。任一方主动结束房间会同时结束双方对局。
-
-**每杆秒数**默认不限。可选 15、30、60 秒或自填 1–600 秒。轮到自己时开始计时，摆球、判罚选择、调杆和打开设置均占用本杆时间。服务器收到有效击球后停表。超时判犯规，九球按连续犯规计，追分按设定分值罚分。断线保留剩余秒数，重连后继续。
-
-**总局数**默认不限。可选 3、5、9 局或自填 1–99 局。左上角显示当前局次及比分。中八、九球每胜一局加一，追分累计各杆积分。打满约定局数后按总分判本场胜负，同分为平局。中八开球犯规后选择重新开球不增加局次。
-
-本机版使用 Node.js、Socket.IO 的 WebSocket 传输和 SQLite。座位凭证存在当前标签页的 `sessionStorage` 中，请勿转发。关掉标签页可能失去座位。已加满的房间在最后一次有效操作 24 小时后过期。当前服务只监听本机，邀请链接暂不能发给异地好友。正式部署准备见[计划书](./ONLINE_PLAN.md)。
 
 ### 中式追分
 
@@ -127,11 +109,9 @@ npm run test:browser
 npm run test:mobile
 ```
 
-- `npm run build` 先检查 TypeScript，再生成静态站点 `dist/`。需要更新离线单文件时单独运行 `npm run build:offline`。导出后可用 `node tests/browser.mjs --offline` 加测断网打开。
+- `npm run build` 先检查 TypeScript，再生成静态站点 `dist/`。
 - `npm run test:browser` 使用本机安装的 Chrome 和临时回环服务检查网页生产版本，截图放在 `.qa/`。设置环境变量 `BROWSER_CHANNEL=msedge` 可改用 Edge。
 - `npm run test:mobile` 通过浏览器触控模拟检查竖屏和横屏下的布局、拖杆、双指平移缩放及取消操作。
-- `npm run build:online` 检查类型并构建到 `dist-online/`，`npm run start:online` 运行本机后端并提供该目录中的网页。两步可合用 `npm run dev:online`。修改前端后需重新构建。首次启动自动创建 `data/pool.sqlite`，无需安装外部数据库。
-- `npm run test:online` 测试房间协议、存档和服务重启。`npm run test:rooms` 构建联机版，在临时端口 4188 用两个独立 Chrome 会话验证桌面与触控互打。
 - `src/impacts.ts` 根据碰撞速度选择实录音效，录音来源见下。
 - `src/model.ts` 定义球桌几何与摆球，`src/physics.ts` 处理运动与碰撞，`src/game.ts` 负责每杆结算。`src/scene/` 生成画面，`src/play.ts` 管理输入、音效和帧循环，`src/App.vue` 提供界面。
 
@@ -143,11 +123,30 @@ npm run test:mobile
 - [Billiard Ball Impact 01](https://freesound.org/people/KVV_Audio/sounds/851087/) 用于三档球间碰撞。
 - [Dropping Ball In Pocket 01](https://freesound.org/people/KVV_Audio/sounds/851090/) 与 [Dropping Ball In Full Pocket 01](https://freesound.org/people/KVV_Audio/sounds/851089/) 用于不同速度的进袋。
 
-## GitHub Pages 部署
+## 宝塔静态站点发布
 
-推送到 `main` 后，[部署工作流](https://github.com/jerrylinss/3D-pool/actions/workflows/pages.yml) 会按 `.nvmrc` 安装 Node.js，执行 `npm ci`、`npm test`、`npm run test:online` 和 `npm run build`。只有测试和构建都通过后才会发布 `dist/`。也可在工作流页面选择 **Run workflow**，从 `main` 手动重新部署。
+1. 在 Windows 项目根目录运行 `npm.cmd run pack:bt`。脚本先检查类型、构建网页，再用系统自带的 `tar.exe` 生成根目录下的 `cnpool-static.zip`。其他平台运行 `npm run build` 后可直接上传 `dist/` 内的文件。
+2. 用宝塔创建 Nginx 纯静态站点，默认首页设为 `index.html`。更新已有站点前备份旧文件。游戏不需要服务器运行 Node.js、PHP 或数据库。
+3. 将压缩包解压至站点根目录，确认同一层有 `index.html`、`rack.svg` 和 `assets/`。上传后移走压缩包。更新时先传新资源，再替换首页，避免缓存页面找不到脚本。
+4. 先在受控环境确认页面加载、刷新、开始对局和击球正常。确认域名实名、备案及游戏服务适用要求后，再配置公网解析和 HTTPS，复测手机与电脑。管理面板端口仅供维护。
 
-仓库的 **Settings → Pages → Build and deployment → Source** 应保持为 **GitHub Actions**。Vite 使用相对路径 `./`，确保游戏在 `/3D-pool/` 子目录下可以加载资源。
+### 玩家如何访问
+
+**当前状态**　单机版已完成本地打包，尚未在宝塔站点完成公网验收。下表是部署目标，实际进度见 [PROGRESS.md](./PROGRESS.md#在做与交接)。
+
+| 入口 | 计划用途 | 上线时检查 |
+| --- | --- | --- |
+| `https://cainiaotaiqiu.online` | 正式游戏首页 | 根域名的 A 记录指向服务器公网 IPv4，Nginx 绑定域名，浏览器信任站点证书 |
+| `https://www.cainiaotaiqiu.online` | 可选的备用入口 | 配置 www 解析，确认证书覆盖 www 后跳转至主域名 |
+| `http://<服务器公网IPv4>/` | 可选的单机访问入口 | 核实接入条件，明确将该 IP 绑定到游戏站点，检查云防火墙和主机防火墙是否允许访问 |
+
+[Nginx 支持按 IP 匹配站点](https://nginx.org/en/docs/http/server_names.html)。仅绑定域名时，输入 IP 可能打开默认站点。给域名申请的证书通常不覆盖 IP，若要通过 HTTPS 直连 IP，需使用覆盖该 IP 的可信证书。账号登录统一使用正式 HTTPS 域名，不在明文页面提交凭据。
+
+北京节点通过纯 IP 对外提供网站服务也需履行 ICP 备案手续。阿里云代备案系统仅支持域名备案，详见[阿里云网站备案要求](https://help.aliyun.com/zh/icp-filing/basic-icp-service/product-overview/icp-filing-requirements-for-a-regular-website)。阿里云将游戏类列入[前置审批相关行业](https://help.aliyun.com/zh/icp-filing/basic-icp-service/support/for-the-record-to-dismiss-the-faq)。上线前须按实际内容向接入商和主管部门确认个人主体能否办理、需要哪些材料，不能仅凭免费或仅供好友使用认定豁免。
+
+站点上线后，好友用浏览器打开游戏地址即可独立游玩。关闭管理员电脑或 SSH 窗口不影响服务器上的网站。验收时可断开管理连接，再用手机流量打开首页、刷新并完成人机对战。不要把宝塔管理地址或本机回环地址发给玩家。
+
+后续账号和联机需要独立后端，静态压缩包只包含浏览器端文件。详见[账号与好友联机计划](./PLAN.md#十五账号与好友联机计划)。
 
 ## 尺寸与规则依据
 
