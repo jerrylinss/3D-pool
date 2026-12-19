@@ -107,11 +107,13 @@ npm test
 npm run build
 npm run test:browser
 npm run test:mobile
+npm run test:standalone
 ```
 
 - `npm run build` 先检查 TypeScript，再生成静态站点 `dist/`。
 - `npm run test:browser` 使用本机安装的 Chrome 和临时回环服务检查网页生产版本，截图放在 `.qa/`。设置环境变量 `BROWSER_CHANNEL=msedge` 可改用 Edge。
 - `npm run test:mobile` 通过浏览器触控模拟检查竖屏和横屏下的布局、拖杆、双指平移缩放及取消操作。
+- `npm run test:standalone` 在桌面与触屏模拟中刷新首页、试打八球、通过九球三次犯规结算并检查下一局的比分和开球方，再检查追分电脑回击。
 - `src/impacts.ts` 根据碰撞速度选择实录音效，录音来源见下。
 - `src/model.ts` 定义球桌几何与摆球，`src/physics.ts` 处理运动与碰撞，`src/game.ts` 负责每杆结算。`src/scene/` 生成画面，`src/play.ts` 管理输入、音效和帧循环，`src/App.vue` 提供界面。
 
@@ -125,20 +127,68 @@ npm run test:mobile
 
 ## 宝塔静态站点发布
 
+### 在 VS Code 终端更新现有站点
+
+在项目根目录打开 PowerShell。当前电脑已配置目标主机。每次发布执行下面的命令，按 OpenSSH 提示输入服务器密码，输入时屏幕不回显。
+
+```powershell
+npm.cmd run deploy
+```
+
+出现 `deploy OK` 表示新版本已通过服务器上的 Nginx 校验。出现 `Site already up to date` 表示内容相同，原回滚点保留。发布无需打开宝塔管理页或游戏隧道。普通发布保持当前访问范围。首次开放请看[手机公网 IP 入口](#手机公网-ip-入口)。
+
+| 命令 | 用途 |
+| --- | --- |
+| `npm.cmd run deploy -- --dry-run` | 在本地构建、打包、检查文件列表并打印 SHA-256，不连接服务器 |
+| `npm.cmd run deploy:check` | 核对首页、资源和备份。IP 入口启用前在临时目录检查配置语法，启用后从本机检查公网响应 |
+| `npm.cmd run rollback` | 恢复上一版，校验通过后把刚替换的版本存为新的回滚点 |
+
+第一次发布有变化的版本后才有自动回滚点。两个入口共用同一站点目录，先备份首页、图标和首页引用的资源，再替换资源和首页。保留旧哈希资源，方便缓存中的页面继续加载。站点外的 `/var/backups/cnpool-static/previous.zip` 保存一个回滚点。回滚不改变本机代码或入口状态。
+
+如果更新或 HTTP 校验失败，脚本会尝试恢复并复核原版。连接中断时先运行 `npm.cmd run deploy:check`。若提示 `pending.zip`，说明上次更新未确认完成。保留该备份，核对服务器上的文件和响应后再继续，避免覆盖可恢复版本。
+
+换电脑时先按[本地环境说明](./AGENTS.md#本机开发环境)安装依赖，确认 Windows OpenSSH 已通过主机指纹核验。在项目根目录创建不提交的 `.env.bt.local`，写一行 `BT_SSH=用户名@服务器地址`，也可填 SSH 主机别名。只保存连接目标，密码在终端输入。服务器需有 Python 3.8+ 及站点、备份目录的读写权限。本机发布无需安装 Python。
+
+### 手机公网 IP 入口
+
+本机 `.env.bt.local` 中的 `BT_PUBLIC_IP` 已填写服务器公网 IPv4，`BT_IP_READY=no`。当前只做准备。运行 `npm.cmd run deploy:ip -- --dry-run` 可查看计划地址、生成静态包和独立的 `cnpool-ip.nginx.conf` 预览文件，不连接服务器。请勿把配置文件放入站点目录。
+
+1. 先向接入商核实并满足[纯 IP 备案及游戏类接入要求](#玩家如何访问)。确认云安全组和主机允许玩家访问 TCP 80。命令不会修改防火墙或宝塔管理端口。
+2. 开通条件满足后，将本机 `.env.bt.local` 内的 `BT_IP_READY` 改为 `yes`，执行 `npm.cmd run deploy:ip`。脚本先发布并校验静态资源，再为该 IP 创建独立的 Nginx 配置，校验并重载。无需手动上传配置或重复绑定 IP。
+3. 看到公网校验通过后，在手机上关闭 Wi-Fi，用流量打开终端显示的 `http://<公网IPv4>/`。无需 SSH、端口后缀或账号。刷新、试打一局并检查下一局。该入口为明文 HTTP，仅供单机游戏。
+4. 后续更新用 `npm.cmd run deploy`。更新、回滚和检查均自动识别脚本管理的 IP 入口，先在服务器校验，再从运行命令的电脑比对公网文件 SHA-256。若仅外部检查失败，服务器已完成的操作保留，检查网络接入后运行 `npm.cmd run deploy:check`。
+5. 关闭 IP 入口用 `npm.cmd run deploy:ip:off`，随后可将 `BT_IP_READY` 改回 `no` 防止再次启用。单独修改开关不会下线。此操作只移除本工具管理的 `zz-cnpool-ip.conf`，保留原私有站点和 SSH 试玩方式。
+
+脚本发现同名配置被手动修改时会停止，避免覆盖其他改动。首次开启时，若 Nginx 配置加载或站内 IP 校验失败，会尝试撤销新增入口。已完成的静态文件更新可用 `npm.cmd run rollback` 回退。
+
+### 手动上传
+
 1. 在 Windows 项目根目录运行 `npm.cmd run pack:bt`。脚本先检查类型、构建网页，再用系统自带的 `tar.exe` 生成根目录下的 `cnpool-static.zip`。其他平台运行 `npm run build` 后可直接上传 `dist/` 内的文件。
 2. 用宝塔创建 Nginx 纯静态站点，默认首页设为 `index.html`。更新已有站点前备份旧文件。游戏不需要服务器运行 Node.js、PHP 或数据库。
 3. 将压缩包解压至站点根目录，确认同一层有 `index.html`、`rack.svg` 和 `assets/`。上传后移走压缩包。更新时先传新资源，再替换首页，避免缓存页面找不到脚本。
 4. 先在受控环境确认页面加载、刷新、开始对局和击球正常。确认域名实名、备案及游戏服务适用要求后，再配置公网解析和 HTTPS，复测手机与电脑。管理面板端口仅供维护。
 
+### 私下验收
+
+宝塔 Nginx 站点目录为 `/www/wwwroot/cainiaotaiqiu.online/`，仅监听服务器的 `127.0.0.1:15186`。保持当前游戏 SSH 窗口打开，在本机浏览器访问 [单机试玩](http://127.0.0.1:15186/)。关闭窗口会断开这台电脑的连接，服务器上的站点会保留。
+
+本机可双击 `.qa/bt-setup/open-game.cmd` 重新连接。该辅助脚本未纳入版本库。换电脑时可用已有的服务器 SSH 账号执行下列命令，将占位符替换为自己的登录信息。管理面板使用单独的隧道。
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:15186:127.0.0.1:15186 用户名@服务器地址
+```
+
+在项目目录另开终端运行 `node tests/standalone.mjs http://127.0.0.1:15186/` 可直接验收服务器版本。当前站点仅允许首页、图标和构建生成的 JS、CSS。将来新增其他类型的资源时同步检查 Nginx 路径规则。
+
 ### 玩家如何访问
 
-**当前状态**　单机版已完成本地打包，尚未在宝塔站点完成公网验收。下表是部署目标，实际进度见 [PROGRESS.md](./PROGRESS.md#在做与交接)。
+**当前状态**　单机版已在宝塔完成私下验收。公网入口尚未开放，下表是后续目标。实际进度见 [PROGRESS.md](./PROGRESS.md#在做与交接)。
 
 | 入口 | 计划用途 | 上线时检查 |
 | --- | --- | --- |
 | `https://cainiaotaiqiu.online` | 正式游戏首页 | 根域名的 A 记录指向服务器公网 IPv4，Nginx 绑定域名，浏览器信任站点证书 |
 | `https://www.cainiaotaiqiu.online` | 可选的备用入口 | 配置 www 解析，确认证书覆盖 www 后跳转至主域名 |
-| `http://<服务器公网IPv4>/` | 可选的单机访问入口 | 核实接入条件，明确将该 IP 绑定到游戏站点，检查云防火墙和主机防火墙是否允许访问 |
+| `http://<服务器公网IPv4>/` | 手机和电脑的单机访问入口 | 满足接入条件后按[手机公网 IP 入口](#手机公网-ip-入口)启用并用手机流量验证 |
 
 [Nginx 支持按 IP 匹配站点](https://nginx.org/en/docs/http/server_names.html)。仅绑定域名时，输入 IP 可能打开默认站点。给域名申请的证书通常不覆盖 IP，若要通过 HTTPS 直连 IP，需使用覆盖该 IP 的可信证书。账号登录统一使用正式 HTTPS 域名，不在明文页面提交凭据。
 

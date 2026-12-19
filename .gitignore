@@ -1,6 +1,7 @@
 node_modules/
 dist/
 cnpool-static.zip
+cnpool-ip.nginx.conf
 data/
 *.sqlite*
 .env

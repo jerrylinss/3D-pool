@@ -2,6 +2,12 @@
 
 ## 2026-12-20
 
+- 为手机直接访问公网 IPv4 准备独立 Nginx 配置。打包时生成配置预览，新增 `deploy:ip` 和 `deploy:ip:off`。普通更新和回滚保持入口状态，启用后增加外部文件校验。当前公网入口关闭。
+
+- 新增 `npm run deploy`、`npm run deploy:check` 和 `npm run rollback`。通过 SSH 更新宝塔静态站点，校验失败时自动尝试恢复旧版。支持仅在本机构建检查的发布预演。
+
+- 单机版部署到宝塔 Nginx，仅通过 SSH 隧道[私下试玩](./README.md#私下验收)。新增 `test:standalone`，覆盖桌面、触屏模拟的三种玩法、九球结算和下一局。
+
 - 统一为宝塔静态发布。Windows 运行 `npm run pack:bt` 即可构建并打包站点。移除 GitHub Pages 发布工作流、离线单文件和导出脚本。
 - 移除旧好友房、联机协议、后端、部署模板和专用测试。保留三种玩法的同机双人、人机对战和自由练习，后续账号与房间计划见 [TODO.md](./TODO.md)。
 

@@ -10,8 +10,14 @@
     "test": "vitest run",
     "test:browser": "npm run build && node tests/browser.mjs",
     "test:mobile": "npm run build && node tests/mobile.mjs",
+    "test:standalone": "npm run build && node tests/standalone.mjs",
+    "deploy": "npm run pack:bt && node scripts/bt.mjs deploy",
+    "deploy:ip": "npm run pack:bt && node scripts/bt.mjs deploy-ip",
+    "deploy:ip:off": "node scripts/bt.mjs ip-off",
+    "deploy:check": "node scripts/bt.mjs check",
+    "rollback": "node scripts/bt.mjs rollback",
     "format": "prettier --write src tests vite.config.ts index.html tsconfig.json",
-    "pack:bt": "npm run build && tar.exe -a -cf cnpool-static.zip -C dist ."
+    "pack:bt": "npm run build && tar.exe -a -cf cnpool-static.zip -C dist . && node scripts/bt.mjs pack"
   },
   "engines": {
     "node": ">=22.12.0"

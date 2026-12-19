@@ -40,10 +40,13 @@ npm.cmd run dev -- --host 127.0.0.1 --port 5186 --strictPort
 
 ## 代码与验证
 
-- 自有服务器统一用宝塔管理。Windows 在根目录运行 `npm.cmd run pack:bt`，使用系统自带的 `tar.exe` 将生产构建打包为 `cnpool-static.zip`。只发布 `dist/` 内的静态资源，不上传项目根目录、数据库或面板工具。见 [README.md](./README.md#宝塔静态站点发布)。
+- 自有服务器统一用宝塔管理。Windows 在根目录运行 `npm.cmd run pack:bt`，使用系统自带的 `tar.exe` 将生产构建打包为 `cnpool-static.zip`。配置 `BT_PUBLIC_IP` 时另生成 `cnpool-ip.nginx.conf` 供预览。两者均不提交。站点根目录只发布 `dist/` 内的静态资源。见 [README.md](./README.md#宝塔静态站点发布)。
+- 公网入口独立于普通更新。现阶段保持 `BT_IP_READY=no`，使用 `npm.cmd run deploy:ip -- --dry-run` 预演。接入条件确认后再按[手机公网 IP 入口](./README.md#手机公网-ip-入口)操作。修改模板 `scripts/bt-ip.conf` 时，注意已启用的配置会做完整内容比对。
+- 现有私有站点通过 `npm.cmd run deploy` 发布，`npm.cmd run deploy:check` 只读检查，`npm.cmd run rollback` 恢复上一版。目标读取本机 `.env.bt.local` 的 `BT_SSH`，使用 OpenSSH 交互登录。脚本位于 `scripts/`，服务器用 Python 3 标准库。改动发布流程时运行 `npm.cmd run deploy -- --dry-run`、`npm.cmd test` 和 `python -B -m unittest discover -s tests -b`，用临时目录测试回滚。
 - Vue 3、Pinia、TypeScript 严格模式、Three.js、Vite。入口和界面在 `src/main.ts`、`src/*.vue`、`src/style.css`，玩法和人机策略在 `src/*.ts`，渲染在 `src/scene/`，内联台球录音在 `src/audio/`，其他静态资源在 `public/`，测试在 `tests/`。
 - 沿用 Vue `<script setup lang="ts">` 和 ES 模块。遵循 Prettier 配置，单引号、无行尾分号、行宽 100。物理和规则应能独立于 DOM 测试，勿在界面中重复实现。
 - 逻辑改动补相应 Vitest 用例，运行 `npm.cmd test` 和 `npm.cmd run build`。交互或渲染改动按端运行 `npm.cmd run test:browser`、`npm.cmd run test:mobile`。两者会重新构建，使用本机 Chrome 或设置 `BROWSER_CHANNEL=msedge` 使用 Edge。桌面、手机测试分别使用 4186、4187 临时端口预览网页构建。
+- 单机发布验收用 `npm.cmd run test:standalone`，临时端口 4188。已部署站点可直接用 `node tests/standalone.mjs http://127.0.0.1:15186/` 复测。私下验收期间保持游戏站点只监听回环地址，重连见 [README.md](./README.md#私下验收)。
 - 常规构建只生成 `dist/`。仅改文档时无需构建。勿提交 `dist/`、`cnpool-static.zip`、`.qa/` 或 `node_modules/`。
 
 ## Git 提交说明
